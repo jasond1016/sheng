@@ -1,0 +1,127 @@
+name: live-transcribe
+
+services:
+  translate:
+    image: ${TRANSLATE_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-cuda}
+    container_name: live-transcribe-translate
+    restart: unless-stopped
+    ports:
+      - "${TRANSLATE_PORT:-8080}:8080"
+    volumes:
+      - "${MODELS_DIR:-/srv/live-transcribe/models}:/models:ro"
+    command:
+      - "-m"
+      - "/models/${TRANSLATE_MODEL_FILE:-Index-Translate-2B.Q4_K_M.gguf}"
+      - "-ngl"
+      - "99"
+      - "-fa"
+      - "on"
+      - "-np"
+      - "${TRANSLATE_PARALLEL:-8}"
+      - "-c"
+      - "${TRANSLATE_CTX_TOTAL:-16384}"
+      - "--reasoning"
+      - "off"
+      - "--alias"
+      - "${TRANSLATE_MODEL_ALIAS:-Index-Translate-2B}"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8080"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${GPU_DEVICE:-0}"]
+              capabilities: [gpu]
+
+  sensevoice:
+    profiles: ["sensevoice"]
+    build:
+      context: ../..
+      dockerfile: linux/docker/Dockerfile.sensevoice
+      args:
+        BASE_IMAGE: ${SENSEVOICE_BASE_IMAGE:-pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-}
+    image: live-transcribe/sensevoice:local
+    container_name: live-transcribe-sensevoice
+    restart: unless-stopped
+    ports:
+      - "${SENSEVOICE_PORT:-50000}:50000"
+    volumes:
+      - "${MODELS_DIR:-/srv/live-transcribe/models}:/models:ro"
+      - "${CACHE_DIR:-/srv/live-transcribe/cache}/modelscope:/root/.cache/modelscope"
+    command:
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "50000"
+      - "--model"
+      - "${SENSEVOICE_MODEL:-iic/SenseVoiceSmall}"
+      - "--device"
+      - "cuda:0"
+      - "--hub"
+      - "${SENSEVOICE_HUB:-ms}"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:50000/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${GPU_DEVICE:-0}"]
+              capabilities: [gpu]
+
+  qwen3-asr:
+    profiles: ["qwen3"]
+    build:
+      context: ../..
+      dockerfile: linux/docker/Dockerfile.qwen3-asr
+      args:
+        BASE_IMAGE: ${QWEN3_BASE_IMAGE:-vllm/vllm-openai:v0.14.0}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-}
+    image: live-transcribe/qwen3-asr:local
+    container_name: live-transcribe-qwen3-asr
+    restart: unless-stopped
+    ipc: host
+    ports:
+      - "${QWEN3_PORT:-8000}:8000"
+    environment:
+      - "HF_ENDPOINT=${HF_ENDPOINT:-https://huggingface.co}"
+      - "HF_HUB_ENABLE_HF_TRANSFER=0"
+    volumes:
+      - "${MODELS_DIR:-/srv/live-transcribe/models}:/models:ro"
+      - "${CACHE_DIR:-/srv/live-transcribe/cache}/huggingface:/root/.cache/huggingface"
+    command:
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8000"
+      - "--backend"
+      - "vllm"
+      - "--model"
+      - "${QWEN3_MODEL:-Qwen/Qwen3-ASR-1.7B}"
+      - "--gpu-memory-utilization"
+      - "${QWEN3_GPU_MEM_UTIL:-0.55}"
+      - "--max-model-len"
+      - "${QWEN3_MAX_MODEL_LEN:-8192}"
+      - "--max-new-tokens"
+      - "${QWEN3_MAX_NEW_TOKENS:-256}"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 180s
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${GPU_DEVICE:-0}"]
+              capabilities: [gpu]

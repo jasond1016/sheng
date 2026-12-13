@@ -1,0 +1,18 @@
+[Unit]
+Description=Live Transcribe Translation Service (Index-Translate-2B via llama-server CUDA)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__SERVICE_USER__
+WorkingDirectory=__INSTALL_DIR__
+EnvironmentFile=/etc/live-transcribe.env
+Environment=LD_LIBRARY_PATH=__INSTALL_DIR__/llama-cpp/bin
+ExecStart=__INSTALL_DIR__/llama-cpp/bin/llama-server -m ${TRANSLATE_MODEL_PATH} -ngl 99 -fa on -np ${TRANSLATE_PARALLEL} -c ${TRANSLATE_CTX_TOTAL} --reasoning off --alias ${TRANSLATE_MODEL_ALIAS} --host ${LISTEN_HOST} --port ${TRANSLATE_PORT}
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

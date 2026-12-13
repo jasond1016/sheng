@@ -1,0 +1,8 @@
+.venv*
+models/
+__pycache__/
+*.pyc
+*.ps1
+*.gguf
+linux/docker/.env
+linux/systemd/

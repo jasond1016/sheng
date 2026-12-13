@@ -1,0 +1,17 @@
+[Unit]
+Description=Live Transcribe Qwen3-ASR Service (vLLM CUDA)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__SERVICE_USER__
+WorkingDirectory=__INSTALL_DIR__
+EnvironmentFile=/etc/live-transcribe.env
+ExecStart=__INSTALL_DIR__/venvs/qwen3-asr/bin/python __INSTALL_DIR__/qwen3_asr_server.py --host ${LISTEN_HOST} --port ${QWEN3_PORT} --backend vllm --model ${QWEN3_MODEL} --gpu-memory-utilization ${QWEN3_GPU_MEM_UTIL} --max-model-len ${QWEN3_MAX_MODEL_LEN} --max-new-tokens ${QWEN3_MAX_NEW_TOKENS}
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

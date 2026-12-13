@@ -1,0 +1,11 @@
+# Live Transcribe Windows SenseVoice Small ASR Server Dependencies
+# sensevoice_server.py uses Python stdlib HTTP, so no FastAPI/Uvicorn is needed.
+# 1. Install PyTorch with CUDA first (RTX 4060 Ti / 4080):
+#    pip install torch --index-url https://download.pytorch.org/whl/cu124
+# 2. Then install these requirements:
+#    pip install -r deploy/requirements-asr.txt
+
+funasr>=1.1.0
+modelscope>=1.18.0
+numpy>=1.26.0
+soundfile>=0.12.1

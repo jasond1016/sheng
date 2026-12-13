@@ -1,0 +1,27 @@
+ARG BASE_IMAGE=pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime
+FROM ${BASE_IMAGE}
+
+ARG PIP_INDEX_URL=""
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libsndfile1 \
+    ffmpeg \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements-asr.txt /tmp/requirements-asr.txt
+RUN if [ -n "${PIP_INDEX_URL}" ]; then \
+        pip install --no-cache-dir -i "${PIP_INDEX_URL}" -r /tmp/requirements-asr.txt; \
+    else \
+        pip install --no-cache-dir -r /tmp/requirements-asr.txt; \
+    fi \
+    && rm -f /tmp/requirements-asr.txt
+
+WORKDIR /app
+COPY sensevoice_server.py /app/sensevoice_server.py
+
+EXPOSE 50000
+ENTRYPOINT ["python", "/app/sensevoice_server.py"]
