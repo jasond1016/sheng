@@ -13,6 +13,9 @@ var (
 	OtherTint    = s.RGBA(13, 148, 136, 0.12)
 	MeAccent     = s.Hex("#4F46E5")
 	MeTint       = s.RGBA(79, 70, 229, 0.11)
+	MeCardBg     = s.LightDark(s.RGBA(79, 70, 229, 0.055), s.RGBA(129, 140, 248, 0.09))
+	MeCardHover  = s.LightDark(s.RGBA(79, 70, 229, 0.095), s.RGBA(129, 140, 248, 0.14))
+	MeCardBorder = s.LightDark(s.RGBA(79, 70, 229, 0.14), s.RGBA(129, 140, 248, 0.20))
 	LiveRed      = s.Hex("#EF4444")
 	LiveRedHover = s.Hex("#DC2626")
 	LiveRedTint  = s.RGBA(239, 68, 68, 0.14)
@@ -144,6 +147,8 @@ var (
 		s.Gap(12),
 		s.Padding(10, 14),
 		s.Radius(10),
+		s.BorderWidth(1),
+		s.BorderColor(s.Transparent),
 		s.Align(s.Stretch),
 	)
 

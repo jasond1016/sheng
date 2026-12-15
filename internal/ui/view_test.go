@@ -431,3 +431,45 @@ func TestCompactModeAndDesktopSettingsView(t *testing.T) {
 		t.Fatalf("static effects detected: %v", se)
 	}
 }
+
+func TestTranscriptSpeakersLeftAligned(t *testing.T) {
+	ctrl, _, _ := newTestController()
+	defer ctrl.Shutdown()
+
+	tt := ui.NewTester(func() { RootView(ctrl) }, 960, 660)
+	waitUntil(t, tt, 2*time.Second, func() bool {
+		return len(ctrl.State.Devices.Peek()) == 2
+	}, "initial device enumeration")
+
+	if err := tt.Click("插入演示对话"); err != nil {
+		t.Fatalf("click demo dialogue: %v", err)
+	}
+
+	assertAligned := func(themeLabel string) {
+		t.Helper()
+		otherRect, ok := tt.Find("Let's finalize the Q1 API freeze and streaming ASR latency target by Friday.")
+		if !ok {
+			t.Fatalf("%s: expected SpeakerOther utterance in transcript, texts=%q", themeLabel, tt.Texts())
+		}
+		meRect, ok := tt.Find("没问题，今天下午我会发一版接口联调草案，顺便把双轨音频时间戳对齐。")
+		if !ok {
+			t.Fatalf("%s: expected SpeakerMe utterance in transcript, texts=%q", themeLabel, tt.Texts())
+		}
+		if math.Abs(float64(otherRect.X-meRect.X)) >= 0.5 {
+			t.Fatalf("%s: expected SpeakerOther and SpeakerMe utterances to share left alignment, got other=%+v me=%+v", themeLabel, otherRect, meRect)
+		}
+	}
+
+	assertAligned("light")
+
+	tt.SetDark(true)
+	tt.Frame()
+	assertAligned("dark")
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked signal reads detected: %v", u)
+	}
+	if se := tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("static effects detected: %v", se)
+	}
+}

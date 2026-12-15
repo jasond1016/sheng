@@ -180,21 +180,22 @@ func segmentRow(ctrl *app.Controller, item *app.SegmentItem, activeFindID *ui.Me
 	isMe := item.Speaker == domain.SpeakerMe
 	accent := OtherAccent
 	badgeBg := OtherTint
+	hoverBg := s.Palette.SurfaceHover
 	if isMe {
 		accent = MeAccent
 		badgeBg = MeTint
+		hoverBg = MeCardHover
 	}
 
 	ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(3, 24)).Children(func() {
 		ui.Row().Group().Style(
 			segmentCardStyle,
-			s.When(isMe, s.PaddingLeft(28)),
-			s.Hover(s.Background(s.Palette.SurfaceHover)),
+			s.When(isMe, s.Background(MeCardBg), s.BorderColor(MeCardBorder)),
+			s.Hover(s.Background(hoverBg)),
 			s.Dynamic(func() s.Attr {
 				if activeFindID.Get() == item.ID || st.FocusSegmentID.Get() == item.ID {
 					return s.Of(
 						s.Background(s.Palette.Selection),
-						s.BorderWidth(1),
 						s.BorderColor(accent),
 					)
 				}
