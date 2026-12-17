@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"math"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -178,5 +179,34 @@ func TestDualCapturerPartialFallback(t *testing.T) {
 
 	if res.MicActive || !res.SystemActive || len(res.Warnings) == 0 {
 		t.Fatalf("expected system active + warning, got %+v", res)
+	}
+}
+
+func TestDualCapturerSystemAudioPermissionWarning(t *testing.T) {
+	devs := []audiocapture.Device{
+		{ID: "mic-1", Name: "Built-in Mic", Kind: audiocapture.KindMicrophone, Channels: 1, SampleRate: 48000, IsDefault: true},
+		{ID: "system", Name: "System Audio", Kind: audiocapture.KindSystem, Channels: 2, SampleRate: 48000, IsDefault: true},
+	}
+	fb := audiocapture.NewFakeBackend(devs, func(req audiocapture.StreamRequest) (audiocapture.Stream, error) {
+		if req.SystemAudio {
+			return nil, darwinTapOSStatusError("AudioDeviceCreateIOProcID", kAudioDevicePermissionsError)
+		}
+		return newSynthStream(audiocapture.Format{SampleRate: 48000, Channels: 1}, 330, 0.30), nil
+	})
+	c := NewDualCapturer(fb)
+	res, err := c.Start(StartOptions{
+		MicEnabled:    true,
+		SystemEnabled: true,
+	})
+	if err != nil {
+		t.Fatalf("expected mic-only fallback without fatal error, got: %v", err)
+	}
+	defer func() { _ = c.Stop() }()
+
+	if !res.MicActive || res.SystemActive || len(res.Warnings) != 1 {
+		t.Fatalf("expected mic active + 1 warning, got %+v", res)
+	}
+	if !strings.Contains(res.Warnings[0], "系统设置") {
+		t.Fatalf("expected permission warning details preserved, got %q", res.Warnings[0])
 	}
 }

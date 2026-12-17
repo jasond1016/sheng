@@ -168,6 +168,10 @@ func (c *DualCapturer) openAndStart(
 	onPCM PCMHandler,
 	onError func(domain.Speaker, error),
 ) (*audiocapture.Recorder, error) {
+	backend := c.backend
+	if backend == nil && systemAudio {
+		backend = defaultSystemAudioBackend()
+	}
 	rec, err := audiocapture.Open(audiocapture.Options{
 		DeviceID:      deviceID,
 		SystemAudio:   systemAudio,
@@ -181,7 +185,7 @@ func (c *DualCapturer) openAndStart(
 			MinSpeech:          100 * time.Millisecond,
 			MinSilence:         320 * time.Millisecond,
 		},
-		Backend: c.backend,
+		Backend: backend,
 		OnSamples: func(samples []float32, info audiocapture.FrameInfo) {
 			if onPCM == nil || len(samples) == 0 {
 				return

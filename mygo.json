@@ -3,6 +3,12 @@
   "identifier": "com.sheng.live",
   "version": "0.1.0",
   "out": "build",
+  "macos": {
+    "infoPlist": {
+      "NSMicrophoneUsageDescription": "拾声需要访问麦克风以实时转录您的语音。",
+      "NSAudioCaptureUsageDescription": "拾声需要捕获系统音频以实时转录对方声音。"
+    }
+  },
   "ios": { "minimumSystemVersion": "17.0" },
   "android": { "minSdk": 26 }
 }
