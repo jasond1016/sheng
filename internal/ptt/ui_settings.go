@@ -71,6 +71,7 @@ var (
 	transProviderChoices     = []string{
 		string(domain.TranslateProviderDisabled),
 		string(domain.TranslateProviderIndexTranslate),
+		string(domain.TranslateProviderHyMT3),
 		string(domain.TranslateProviderOpenAI),
 		string(domain.TranslateProviderHTTP),
 	}

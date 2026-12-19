@@ -58,13 +58,21 @@ scp -r "C:\Users\Jason\.cache\huggingface\hub\models--Qwen--Qwen3-ASR-1.7B\snaps
 ### 方式 2：服务器在线自动拉取
 
 - 如果保持默认模型名 `iic/SenseVoiceSmall` 或 `Qwen/Qwen3-ASR-1.7B`，容器或 systemd 首次启动会自动下载并持久化缓存在 `/srv/live-transcribe/cache/`。
-- **Index-Translate-2B GGUF** 必须手动放一个 `.gguf` 到 `/srv/live-transcribe/models/`（如升级 `Q8_0` 或 `9B`）：
+- **翻译模型 GGUF（默认 `Index-Translate-2B Q4_K_M`，可选 `Q8_0` / `Hy-MT3-1.8B Q8_0`）** 放入 `/srv/live-transcribe/models/`：
   ```bash
-  # 示例：用 hf CLI 或 curl 下载 Q8_0 / Q4_K_M（国内可加 HF_ENDPOINT=https://hf-mirror.com）
+  # 默认推荐：Index-Translate-2B (Q4_K_M, ~1.25 GiB；也可直接从 Windows 本机 scp 复用)
+  curl -L -o /srv/live-transcribe/models/Index-Translate-2B.Q4_K_M.gguf \
+    https://huggingface.co/IndexTeam/Index-Translate-2B-GGUF/resolve/main/Index-Translate-2B.Q4_K_M.gguf
+
+  # 可选：Index-Translate-2B (Q8_0, ~2.08 GB；国内可加 HF_ENDPOINT=https://hf-mirror.com)
   curl -L -o /srv/live-transcribe/models/Index-Translate-2B.Q8_0.gguf \
     https://huggingface.co/IndexTeam/Index-Translate-2B-GGUF/resolve/main/Index-Translate-2B.Q8_0.gguf
+
+  # 可选：Hy-MT3-1.8B (Q8_0, ~1.91 GB，102 语种)
+  curl -L -o /srv/live-transcribe/models/Hy-MT3-1.8B-Q8_0.gguf \
+    https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/resolve/main/Hy-MT3-1.8B-Q8_0.gguf
   ```
-  如果更换了文件名或升级到 `9B`，记得同步改 `.env` 的 `TRANSLATE_MODEL_FILE` / `TRANSLATE_MODEL_ALIAS`（或 `/etc/live-transcribe.env` 中的 `TRANSLATE_MODEL_PATH`）。
+  如果更换了文件名、切换为 `Hy-MT3-1.8B-Q8_0.gguf` 或升级到 `9B`，记得同步改 `.env` 的 `TRANSLATE_MODEL_FILE` / `TRANSLATE_MODEL_ALIAS`（或 `/etc/live-transcribe.env` 中的 `TRANSLATE_MODEL_PATH` / `TRANSLATE_MODEL_ALIAS`）。
 
 ---
 
@@ -214,7 +222,8 @@ journalctl -u live-transcribe-translate -u live-transcribe-qwen3-asr -f
    - **Qwen3-ASR (`v1/audio/transcriptions`)**：`http://<4080服务器IP>:8000/v1/audio/transcriptions`
    - **Cohere Transcribe 2**：`http://<4080服务器IP>:8001/v1/audio/transcriptions`（模型填 `CohereLabs/cohere-transcribe-2.0`）
    - **FireRedVAD**：在「音频与桌面」中切换为 `FireRedVAD 神经人声检测`，服务地址留空即可自动走当前 ASR 的 `ws://<4080服务器IP>:<ASR端口>/ws/vad`
-   - **Index-Translate 本地专职翻译**：`http://<4080服务器IP>:8080/v1/chat/completions`，模型填 `Index-Translate-2B`
+   - **Hy-MT3 混元本地翻译**：`http://<4080服务器IP>:8080/v1/chat/completions`，模型填 `Hy-MT3-1.8B`（`Hy-MT3-1.8B-Q8_0.gguf`）
+   - **Index-Translate 本地专职翻译**：`http://<4080服务器IP>:8080/v1/chat/completions`，模型填 `Index-Translate-2B`（`Index-Translate-2B.Q8_0.gguf` / `Q4_K_M`）
    - **多人局域网共享**：建议客户端保持关闭「实时流式防抖预览翻译」，仅开启分句异步翻译。
 
 ---

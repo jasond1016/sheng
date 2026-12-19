@@ -46,10 +46,14 @@ func NewOpenAICompatWithHTTP(cfg domain.TranslateConfig, apiKey string, hc *http
 
 // Name returns the display label for OpenAICompat.
 func (o *OpenAICompat) Name() string {
-	if o.cfg.Provider == domain.TranslateProviderIndexTranslate {
+	switch o.cfg.Provider {
+	case domain.TranslateProviderIndexTranslate:
 		return "Index-Translate"
+	case domain.TranslateProviderHyMT3:
+		return "Hy-MT3"
+	default:
+		return "OpenAI 兼容"
 	}
-	return "OpenAI 兼容"
 }
 
 // Ping probes the chat completions endpoint with a short translation test.
@@ -76,6 +80,9 @@ type chatMessage struct {
 type chatRequest struct {
 	Model              string         `json:"model"`
 	Temperature        float64        `json:"temperature"`
+	TopP               float64        `json:"top_p,omitempty"`
+	TopK               int            `json:"top_k,omitempty"`
+	RepeatPenalty      float64        `json:"repeat_penalty,omitempty"`
 	Messages           []chatMessage  `json:"messages"`
 	ChatTemplateKwargs map[string]any `json:"chat_template_kwargs,omitempty"`
 }
@@ -109,6 +116,34 @@ func (o *OpenAICompat) Translate(ctx context.Context, req Request) (string, erro
 				{Role: "user", Content: prompt},
 			},
 			ChatTemplateKwargs: map[string]any{"enable_thinking": false},
+		}
+	} else if o.cfg.Provider == domain.TranslateProviderHyMT3 {
+		if model == "" {
+			model = "Hy-MT3-1.8B"
+		}
+		var prompt string
+		if baseLangCode(target) == "zh" || baseLangCode(req.SourceLang) == "zh" {
+			prompt = fmt.Sprintf(
+				"将以下文本翻译为%s，注意只需要输出翻译后的结果，不要额外解释：\n\n%s",
+				hyMT3ChineseLangName(target),
+				req.Text,
+			)
+		} else {
+			prompt = fmt.Sprintf(
+				"Translate the following text into %s. Note that you should only output the translated result without any additional explanation:\n\n%s",
+				hyMT3EnglishLangName(target),
+				req.Text,
+			)
+		}
+		payload = chatRequest{
+			Model:         model,
+			Temperature:   0.7,
+			TopP:          0.6,
+			TopK:          20,
+			RepeatPenalty: 1.05,
+			Messages: []chatMessage{
+				{Role: "user", Content: prompt},
+			},
 		}
 	} else {
 		if model == "" {

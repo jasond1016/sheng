@@ -138,11 +138,18 @@ func TestSettingsViewReactiveAndClean(t *testing.T) {
 	vm.ASRTranscriptMode.Set("verbatim")
 	tt.Frame()
 
+	// Switch translation provider to Hy-MT3 -> preset model/endpoint applied cleanly.
+	vm.TransProvider.Set(string(domain.TranslateProviderHyMT3))
+	tt.Frame()
+	if vm.TransModel.Peek() != "Hy-MT3-1.8B" || vm.TransEndpoint.Peek() != "http://127.0.0.1:8080/v1/chat/completions" {
+		t.Fatalf("expected Hy-MT3 preset applied, got model=%q ep=%q", vm.TransModel.Peek(), vm.TransEndpoint.Peek())
+	}
+
 	if err := tt.Click("保存并生效"); err != nil {
 		t.Fatalf("click 保存并生效: %v", err)
 	}
 	tt.Frame()
-	if !saved || savedCfg.DictateKey != KeyRAlt || savedCfg.ASR.Provider != domain.ASRProviderCohereASR || savedCfg.ASR.TranscriptMode != "verbatim" {
+	if !saved || savedCfg.DictateKey != KeyRAlt || savedCfg.ASR.Provider != domain.ASRProviderCohereASR || savedCfg.ASR.TranscriptMode != "verbatim" || savedCfg.Translate.Provider != domain.TranslateProviderHyMT3 || savedCfg.Translate.Model != "Hy-MT3-1.8B" {
 		t.Fatalf("expected OnSave invoked with normalized config, saved=%v cfg=%+v", saved, savedCfg)
 	}
 

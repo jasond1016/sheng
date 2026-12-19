@@ -78,6 +78,7 @@ type TranslateProvider string
 const (
 	TranslateProviderDisabled       TranslateProvider = "disabled"
 	TranslateProviderIndexTranslate TranslateProvider = "index-translate"
+	TranslateProviderHyMT3          TranslateProvider = "hy-mt3"
 	TranslateProviderOpenAI         TranslateProvider = "openai-compat"
 	TranslateProviderHTTP           TranslateProvider = "http-custom"
 )
@@ -87,6 +88,8 @@ func (p TranslateProvider) Label() string {
 	switch p {
 	case TranslateProviderIndexTranslate:
 		return "Index-Translate"
+	case TranslateProviderHyMT3:
+		return "Hy-MT3 (混元翻译)"
 	case TranslateProviderOpenAI:
 		return "OpenAI 兼容"
 	case TranslateProviderHTTP:
@@ -101,6 +104,8 @@ func DefaultTranslatePreset(p TranslateProvider) (endpoint, model string) {
 	switch p {
 	case TranslateProviderIndexTranslate:
 		return "http://127.0.0.1:8080/v1/chat/completions", "Index-Translate-2B"
+	case TranslateProviderHyMT3:
+		return "http://127.0.0.1:8080/v1/chat/completions", "Hy-MT3-1.8B"
 	case TranslateProviderHTTP:
 		return "http://127.0.0.1:1188/translate", ""
 	default:
@@ -117,6 +122,7 @@ func IsKnownDefaultTranslateEndpoint(ep string) bool {
 	for _, p := range []TranslateProvider{
 		TranslateProviderDisabled,
 		TranslateProviderIndexTranslate,
+		TranslateProviderHyMT3,
 		TranslateProviderOpenAI,
 		TranslateProviderHTTP,
 	} {
@@ -275,7 +281,7 @@ func (c AppConfig) Normalize() AppConfig {
 	}
 
 	switch c.Translate.Provider {
-	case TranslateProviderDisabled, TranslateProviderIndexTranslate, TranslateProviderOpenAI, TranslateProviderHTTP:
+	case TranslateProviderDisabled, TranslateProviderIndexTranslate, TranslateProviderHyMT3, TranslateProviderOpenAI, TranslateProviderHTTP:
 	default:
 		c.Translate.Provider = def.Translate.Provider
 	}

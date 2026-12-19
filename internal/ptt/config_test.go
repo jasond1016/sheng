@@ -278,4 +278,17 @@ func TestFileStoreDefaultPathsAndSiblingImport(t *testing.T) {
 	if impCohere.Config.ASR.Provider != domain.ASRProviderCohereASR || impCohere.Config.ASR.TranscriptMode != "verbatim" || impCohere.ASRSkippedReason != "" {
 		t.Fatalf("expected Cohere import to preserve provider & verbatim mode, got %+v", impCohere)
 	}
+
+	// Hy-MT3 preset persistence & Normalize check.
+	hyEP, hyModel := domain.DefaultTranslatePreset(domain.TranslateProviderHyMT3)
+	if hyEP != "http://127.0.0.1:8080/v1/chat/completions" || hyModel != "Hy-MT3-1.8B" {
+		t.Fatalf("unexpected Hy-MT3 preset: %q %q", hyEP, hyModel)
+	}
+	hyCfg := DefaultConfig()
+	hyCfg.Translate.Provider = domain.TranslateProviderHyMT3
+	hyCfg.Translate.Endpoint = hyEP
+	hyCfg.Translate.Model = hyModel
+	if normHy := hyCfg.Normalize(); normHy.Translate.Provider != domain.TranslateProviderHyMT3 || normHy.Translate.Model != "Hy-MT3-1.8B" {
+		t.Fatalf("expected Normalize to preserve Hy-MT3 translate config, got %+v", normHy.Translate)
+	}
 }

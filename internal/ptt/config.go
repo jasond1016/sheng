@@ -214,7 +214,7 @@ func normalizeASRConfig(cfg, def domain.ASRConfig) domain.ASRConfig {
 
 func normalizeTranslateConfig(cfg, def domain.TranslateConfig) domain.TranslateConfig {
 	switch cfg.Provider {
-	case domain.TranslateProviderDisabled, domain.TranslateProviderIndexTranslate, domain.TranslateProviderOpenAI, domain.TranslateProviderHTTP:
+	case domain.TranslateProviderDisabled, domain.TranslateProviderIndexTranslate, domain.TranslateProviderHyMT3, domain.TranslateProviderOpenAI, domain.TranslateProviderHTTP:
 	default:
 		cfg.Provider = def.Provider
 	}

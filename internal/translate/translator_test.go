@@ -109,6 +109,84 @@ func TestOpenAICompatAndHTTPCustom(t *testing.T) {
 		}
 	})
 
+	t.Run("hy-mt3 uses official no-system prompt and recommended sampling", func(t *testing.T) {
+		var lastReq map[string]any
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if err := json.NewDecoder(r.Body).Decode(&lastReq); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"译文示例"}}]}`))
+		}))
+		defer srv.Close()
+
+		cfg := domain.TranslateConfig{
+			Provider:   domain.TranslateProviderHyMT3,
+			Endpoint:   srv.URL + "/v1/chat/completions",
+			TargetLang: "zh-CN",
+		}
+		tr, err := NewTranslator(cfg, "")
+		if err != nil {
+			t.Fatalf("NewTranslator: %v", err)
+		}
+		if tr.Name() != "Hy-MT3" {
+			t.Fatalf("expected Name 'Hy-MT3', got %q", tr.Name())
+		}
+
+		// Case 1: en -> zh-CN uses Chinese prompt without system message + official 1.8B sampling.
+		if _, err := tr.Translate(context.Background(), Request{
+			Text:       "Hello world.",
+			SourceLang: "en",
+			TargetLang: "zh-CN",
+		}); err != nil {
+			t.Fatalf("Translate en->zh-CN: %v", err)
+		}
+		if lastReq["model"] != "Hy-MT3-1.8B" {
+			t.Fatalf("expected default model Hy-MT3-1.8B, got %v", lastReq["model"])
+		}
+		if lastReq["temperature"] != 0.7 || lastReq["top_p"] != 0.6 || lastReq["top_k"] != float64(20) || lastReq["repeat_penalty"] != 1.05 {
+			t.Fatalf("unexpected Hy-MT3 sampling params: %+v", lastReq)
+		}
+		msgs, _ := lastReq["messages"].([]any)
+		if len(msgs) != 1 {
+			t.Fatalf("expected single user message (no system prompt), got %d", len(msgs))
+		}
+		msg := msgs[0].(map[string]any)
+		content, _ := msg["content"].(string)
+		if msg["role"] != "user" || !strings.Contains(content, "将以下文本翻译为中文，注意只需要输出翻译后的结果，不要额外解释：") || !strings.Contains(content, "Hello world.") {
+			t.Fatalf("unexpected Hy-MT3 en->zh-CN prompt: %+v", msg)
+		}
+
+		// Case 2: zh -> ja uses Chinese prompt with "日语".
+		if _, err := tr.Translate(context.Background(), Request{
+			Text:       "今天天气不错。",
+			SourceLang: "zh",
+			TargetLang: "ja",
+		}); err != nil {
+			t.Fatalf("Translate zh->ja: %v", err)
+		}
+		msgs = lastReq["messages"].([]any)
+		content = msgs[0].(map[string]any)["content"].(string)
+		if !strings.Contains(content, "将以下文本翻译为日语，注意只需要输出翻译后的结果，不要额外解释：") {
+			t.Fatalf("unexpected Hy-MT3 zh->ja prompt: %q", content)
+		}
+
+		// Case 3: en -> ja uses English prompt.
+		if _, err := tr.Translate(context.Background(), Request{
+			Text:       "Good morning.",
+			SourceLang: "en",
+			TargetLang: "ja",
+		}); err != nil {
+			t.Fatalf("Translate en->ja: %v", err)
+		}
+		msgs = lastReq["messages"].([]any)
+		content = msgs[0].(map[string]any)["content"].(string)
+		if !strings.Contains(content, "Translate the following text into Japanese. Note that you should only output the translated result without any additional explanation:") {
+			t.Fatalf("unexpected Hy-MT3 en->ja prompt: %q", content)
+		}
+	})
+
 	t.Run("http custom parses deeplx, libretranslate, and deepl", func(t *testing.T) {
 		var mode atomic.Int32
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

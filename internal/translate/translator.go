@@ -32,7 +32,7 @@ func NewTranslator(cfg domain.TranslateConfig, apiKey string) (Translator, error
 	switch cfg.Provider {
 	case "", domain.TranslateProviderDisabled:
 		return nil, nil
-	case domain.TranslateProviderOpenAI, domain.TranslateProviderIndexTranslate:
+	case domain.TranslateProviderOpenAI, domain.TranslateProviderIndexTranslate, domain.TranslateProviderHyMT3:
 		if _, err := validateHTTPURL(cfg.Endpoint); err != nil {
 			return nil, err
 		}
@@ -138,6 +138,46 @@ func targetLangChineseName(code string) string {
 			return trimmed
 		}
 		return "简体中文"
+	}
+}
+
+func hyMT3ChineseLangName(code string) string {
+	switch strings.ToLower(strings.TrimSpace(code)) {
+	case "zh-cn", "zh", "zh-hans":
+		return "中文"
+	case "zh-tw", "zh-hant":
+		return "繁体中文"
+	case "en", "en-us", "en-gb":
+		return "英语"
+	case "ja":
+		return "日语"
+	case "ko":
+		return "韩语"
+	default:
+		if trimmed := strings.TrimSpace(code); trimmed != "" {
+			return trimmed
+		}
+		return "中文"
+	}
+}
+
+func hyMT3EnglishLangName(code string) string {
+	switch strings.ToLower(strings.TrimSpace(code)) {
+	case "zh-cn", "zh", "zh-hans":
+		return "Chinese"
+	case "zh-tw", "zh-hant":
+		return "Traditional Chinese"
+	case "en", "en-us", "en-gb":
+		return "English"
+	case "ja":
+		return "Japanese"
+	case "ko":
+		return "Korean"
+	default:
+		if trimmed := strings.TrimSpace(code); trimmed != "" {
+			return trimmed
+		}
+		return "Chinese"
 	}
 }
 

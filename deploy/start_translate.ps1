@@ -1,5 +1,7 @@
 ﻿param(
-    [ValidateSet("Q4_K_M", "Q8_0")]
+    [ValidateSet("index-translate", "hy-mt3")]
+    [string]$Preset = "index-translate",
+    [ValidateSet("Q8_0", "Q4_K_M")]
     [string]$Quant = "Q4_K_M",
     [string]$ModelPath = "",
     [string]$ListenHost = "127.0.0.1",
@@ -7,7 +9,7 @@
     [int]$Parallel = 4,
     [int]$CtxPerSlot = 2048,
     [string]$LlamaServer = "",
-    [string]$ModelAlias = "Index-Translate-2B"
+    [string]$ModelAlias = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -55,18 +57,48 @@ if ($env:PATH -notlike "*$serverDir*") {
 }
 
 $ctxTotal = [Math]::Max(2048, $Parallel * $CtxPerSlot)
-$argsList = @(
-    "-ngl", "99",
-    "-fa", "on",
-    "-np", "$Parallel",
-    "-c", "$ctxTotal",
-    "--reasoning", "off",
-    "--alias", $ModelAlias,
-    "--host", $ListenHost,
-    "--port", "$Port"
-)
-
 $sharedModelsDir = "D:\my_projects\JustSay-v2\.amp\in\mt\index-translate-2b\models"
+
+if ($Preset -eq "hy-mt3") {
+    if ([string]::IsNullOrWhiteSpace($ModelAlias)) {
+        $ModelAlias = "Hy-MT3-1.8B"
+    }
+    $localCandidates = @(
+        (Join-Path $ModelsDir "Hy-MT3-1.8B-$Quant.gguf"),
+        (Join-Path $ModelsDir "Hy-MT3-1.8B.$Quant.gguf")
+    )
+    $hfSpec = "tencent/Hy-MT3-1.8B-GGUF:$Quant"
+    $argsList = @(
+        "-ngl", "99",
+        "-fa", "on",
+        "-np", "$Parallel",
+        "-c", "$ctxTotal",
+        "--jinja",
+        "--alias", $ModelAlias,
+        "--host", $ListenHost,
+        "--port", "$Port"
+    )
+} else {
+    if ([string]::IsNullOrWhiteSpace($ModelAlias)) {
+        $ModelAlias = "Index-Translate-2B"
+    }
+    $localCandidates = @(
+        (Join-Path $ModelsDir "Index-Translate-2B.$Quant.gguf"),
+        (Join-Path $sharedModelsDir "Index-Translate-2B.$Quant.gguf")
+    )
+    $hfSpec = "IndexTeam/Index-Translate-2B-GGUF:$Quant"
+    $argsList = @(
+        "-ngl", "99",
+        "-fa", "on",
+        "-np", "$Parallel",
+        "-c", "$ctxTotal",
+        "--reasoning", "off",
+        "--alias", $ModelAlias,
+        "--host", $ListenHost,
+        "--port", "$Port"
+    )
+}
+
 $resolvedModel = $null
 if (-not [string]::IsNullOrWhiteSpace($ModelPath)) {
     if (-not (Test-Path $ModelPath)) {
@@ -75,34 +107,29 @@ if (-not [string]::IsNullOrWhiteSpace($ModelPath)) {
     }
     $resolvedModel = (Resolve-Path $ModelPath).Path
 } else {
-    $modelCandidates = @(
-        (Join-Path $ModelsDir "Index-Translate-2B.$Quant.gguf"),
-        (Join-Path $sharedModelsDir "Index-Translate-2B.$Quant.gguf")
-    )
-    foreach ($cand in $modelCandidates) {
+    foreach ($cand in $localCandidates) {
         if (Test-Path $cand) {
             $resolvedModel = $cand
             break
         }
     }
-    if (-not $resolvedModel -and (Test-Path $sharedModelsDir)) {
-        $fallback = Get-ChildItem $sharedModelsDir -Filter "Index-Translate-2B.*.gguf" -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($fallback) { $resolvedModel = $fallback.FullName }
-    }
 }
 
+Write-Host "[Live Transcribe Translate] 启动翻译服务 (Preset=$Preset, Quant=$Quant)..." -ForegroundColor Green
 if ($resolvedModel) {
     $argsList = @("-m", $resolvedModel) + $argsList
-    Write-Host "[Live Transcribe Translate] 复用本地 GGUF: $resolvedModel" -ForegroundColor Green
+    Write-Host "  模型来源:     本地 GGUF -> $resolvedModel"
 } else {
-    $hfSpec = "IndexTeam/Index-Translate-2B-GGUF:$Quant"
     $argsList = @("-hf", $hfSpec) + $argsList
-    Write-Host "[Live Transcribe Translate] 将从 HuggingFace 自动拉取: $hfSpec" -ForegroundColor Cyan
+    Write-Host "  模型来源:     HuggingFace 自动拉取 -> $hfSpec" -ForegroundColor Cyan
 }
-
 Write-Host "  llama-server: $resolvedServer"
 Write-Host "  OpenAI 接口:  http://${ListenHost}:${Port}/v1/chat/completions"
-Write-Host "  模型别名:     $ModelAlias | 并发槽位: $Parallel | FlashAttn: on | Reasoning: off"
+if ($Preset -eq "hy-mt3") {
+    Write-Host "  模型别名:     $ModelAlias | 并发槽位: $Parallel | FlashAttn: on | Jinja: on"
+} else {
+    Write-Host "  模型别名:     $ModelAlias | 并发槽位: $Parallel | FlashAttn: on | Reasoning: off"
+}
 Write-Host ""
 
 & $resolvedServer @argsList

@@ -45,7 +45,7 @@ cmd_init() {
     echo "  CACHE_DIR=${CACHE_DIR:-/srv/live-transcribe/cache}"
     if [[ ! -f "${models_dir}/${model_file}" ]]; then
         echo "[warn] Translation GGUF not found: ${models_dir}/${model_file}"
-        echo "       Copy Index-Translate-2B GGUF there before starting translate."
+        echo "       Copy Index-Translate-2B.Q4_K_M.gguf (or Q8_0 / Hy-MT3-1.8B-Q8_0.gguf) there before starting translate."
     fi
 }
 
@@ -62,7 +62,7 @@ cmd_up() {
     local model_file="${TRANSLATE_MODEL_FILE:-Index-Translate-2B.Q4_K_M.gguf}"
     if [[ ! -f "${models_dir}/${model_file}" ]]; then
         echo "[warn] Translation GGUF not found at ${models_dir}/${model_file}"
-        echo "       Please place your GGUF model in ${models_dir} or update TRANSLATE_MODEL_FILE in .env"
+        echo "       Place Index-Translate-2B.Q4_K_M.gguf (or Q8_0 / Hy-MT3-1.8B-Q8_0.gguf) in ${models_dir} or update TRANSLATE_MODEL_FILE in .env"
     fi
 
     case "${target}" in

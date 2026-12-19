@@ -125,4 +125,19 @@ func TestMemorySecretStoreAndASRPreset(t *testing.T) {
 	if normIdx := cfgIdx.Normalize(); normIdx.Translate.Provider != domain.TranslateProviderIndexTranslate {
 		t.Fatalf("expected Normalize to preserve Index-Translate provider, got %q", normIdx.Translate.Provider)
 	}
+
+	hyEP, hyModel := domain.DefaultTranslatePreset(domain.TranslateProviderHyMT3)
+	if hyEP != "http://127.0.0.1:8080/v1/chat/completions" || hyModel != "Hy-MT3-1.8B" {
+		t.Fatalf("unexpected Hy-MT3 preset: %q %q", hyEP, hyModel)
+	}
+	if !domain.IsKnownDefaultTranslateEndpoint(hyEP) {
+		t.Fatalf("expected %q recognized as known translate preset endpoint", hyEP)
+	}
+	cfgHy := domain.DefaultConfig()
+	cfgHy.Translate.Provider = domain.TranslateProviderHyMT3
+	cfgHy.Translate.Endpoint = hyEP
+	cfgHy.Translate.Model = hyModel
+	if normHy := cfgHy.Normalize(); normHy.Translate.Provider != domain.TranslateProviderHyMT3 || normHy.Translate.Model != "Hy-MT3-1.8B" {
+		t.Fatalf("expected Normalize to preserve Hy-MT3 provider, got %+v", normHy.Translate)
+	}
 }

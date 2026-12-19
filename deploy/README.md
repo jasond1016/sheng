@@ -10,7 +10,9 @@
   - `Qwen/Qwen3-ASR-1.7B`（中英日及粤语/22 方言，支持 OpenAI `/v1/audio/transcriptions`）
 - **神经人声检测 (FireRedVAD)**：
   - 仅 `0.6M` 参数 CPU ONNX 模型（约 `2.3 MB` 权重），内嵌于上述 ASR 服务并暴露 `/ws/vad` 流式接口，也可通过 `start_vad.ps1` 独立部署（端口 `50001`）
-- **实时字幕翻译**：`Index-Translate-2B`（`llama-server` GGUF + 多槽位并发批处理 + 禁用思考模式，约占 `1.5~2.3 GB` 显存，中/日/英三语极低延迟）
+- **实时字幕翻译**（端口 `8080`）：
+  - **`Index-Translate-2B` (`Q4_K_M` 默认，约 `1.54 GiB` 显存；可选 `Q8_0` 约 `2.08 GB`)**：中/英/日/韩专职实时字幕翻译（自动禁用思考模式，默认 `-Preset index-translate -Quant Q4_K_M`）
+  - **`Hy-MT3-1.8B` (`Q8_0` 可选，约 `1.91 GB`)**：腾讯混元第三代多语种翻译（102 语种，无默认 system 提示词，`-Preset hy-mt3 -Quant Q8_0`）
 
 两个服务同卡运行总显存仅占 **`~3~4 GB / 16 GB`**，单机体验流畅，也足以支持局域网内多人同时接入。
 
@@ -74,28 +76,35 @@ powershell -ExecutionPolicy Bypass -File deploy\start_cohere_asr.ps1 -ListenHost
 
 ---
 
-## 二、部署 Index-Translate-2B（端口 `8080`）
+## 二、部署本地翻译服务（默认 `Index-Translate-2B Q4_K_M`，可选 `Q8_0` / `Hy-MT3-1.8B Q8_0`，端口 `8080`）
 
 1. 安装带 CUDA 支持的 `llama.cpp`（确保 `llama-server` 可用）：
    - **WinGet**：`winget install ggml.llamacpp`
    - 或从 `ggml-org/llama.cpp` Releases 下载 `llama-*-bin-win-cuda-cu12.4-x64.zip` 解压并将目录加入系统 `PATH`。
 
-2. 启动翻译服务：
-   - **方式 A（自动从 HuggingFace 下载并缓存 `Q8_0`）**：
+2. 启动翻译服务（脚本默认 `-Preset index-translate -Quant Q4_K_M`，未找到本地精确量化文件时自动从 HuggingFace 拉取）：
+   - **默认推荐：`Index-Translate-2B (Q4_K_M)`**（速度快、省显存，自动复用本机已有权重）：
      ```powershell
      powershell -ExecutionPolicy Bypass -File deploy\start_translate.ps1
      ```
-   - **方式 B（国内网络通过 ModelScope 预先下载到 `deploy\models\`）**：
+   - **可选：`Index-Translate-2B (Q8_0)`**（`IndexTeam/Index-Translate-2B-GGUF` → `Index-Translate-2B.Q8_0.gguf`）：
      ```powershell
-     deploy\.venv-asr\Scripts\python.exe -c "from modelscope import snapshot_download; snapshot_download('IndexTeam/Index-Translate-2B-GGUF', allow_patterns=['*Q8_0.gguf'], local_dir='deploy/models')"
-     powershell -ExecutionPolicy Bypass -File deploy\start_translate.ps1
+     powershell -ExecutionPolicy Bypass -File deploy\start_translate.ps1 -Preset index-translate -Quant Q8_0
      ```
-   - 默认参数会优先复用本机已有的 `Index-Translate-2B.Q4_K_M.gguf`；如需升级为 `Q8_0` 或局域网多人高频共享并提高并发槽位 `-Parallel 8`：
+   - **可选：`Hy-MT3-1.8B (Q8_0)`**（`tencent/Hy-MT3-1.8B-GGUF` → `Hy-MT3-1.8B-Q8_0.gguf`，102 语种，官方推荐 `--jinja`）：
      ```powershell
-     powershell -ExecutionPolicy Bypass -File deploy\start_translate.ps1 -Quant Q4_K_M -ListenHost 0.0.0.0 -Parallel 8
+     powershell -ExecutionPolicy Bypass -File deploy\start_translate.ps1 -Preset hy-mt3 -Quant Q8_0
      ```
+   - **国内网络预先下载到 `deploy\models\`（可选）**：
+     ```powershell
+     # Index-Translate-2B Q8_0 (ModelScope)
+     deploy\.venv-asr\Scripts\python.exe -c "from modelscope import snapshot_download; snapshot_download('IndexTeam/Index-Translate-2B-GGUF', allow_patterns=['Index-Translate-2B.Q8_0.gguf'], local_dir='deploy/models')"
+     # Hy-MT3-1.8B Q8_0 (ModelScope / HuggingFace)
+     deploy\.venv-cohere\Scripts\python.exe -c "from huggingface_hub import hf_hub_download; hf_hub_download('tencent/Hy-MT3-1.8B-GGUF', 'Hy-MT3-1.8B-Q8_0.gguf', local_dir='deploy/models')"
+     ```
+   - 局域网多人高频共享可增加 `-ListenHost 0.0.0.0 -Parallel 8`。
 
-> 脚本已默认开启 `-ngl 99`（全层加载进 GPU）、`-fa on`（Flash Attention）、`-np 4`（4 路并发批处理）和 `--reasoning off`（关闭思考过程，大幅降低实时字幕延迟）。
+> 脚本默认开启 `-ngl 99`（全层加载进 GPU）、`-fa on`（Flash Attention）、`-np 4`（4 路并发批处理）；`hy-mt3` 预设开启 `--jinja`，`index-translate` 预设开启 `--reasoning off`。
 
 ---
 
@@ -112,10 +121,10 @@ powershell -ExecutionPolicy Bypass -File deploy\start_cohere_asr.ps1 -ListenHost
    - `FireRedVAD 服务地址` 留空即可自动复用上方 ASR 服务的 **`/ws/vad`**（若使用独立 `start_vad.ps1` 则填 `ws://127.0.0.1:50001/ws/vad`）
    - 点击 **`测试 VAD 连接`** 显示 `✓ 连接成功 (firered-onnx)` 即可
 3. **「翻译」选项卡**：
-   - 翻译服务选择 **`Index-Translate 本地专职翻译 (推荐 · 英/日/中)`**
+   - 若跑混元翻译：选择 **`Hy-MT3 混元本地翻译 (Q8_0 · 102 语种 · 推荐)`**（模型自动填 **`Hy-MT3-1.8B`**，无 system 提示词 + 官方采样参数）
+   - 若跑 Index-Translate：选择 **`Index-Translate 本地专职翻译 (Q8_0/Q4 · 中/英/日)`**（模型自动填 **`Index-Translate-2B`**，自动禁思考）
    - 接口地址自动填充为 **`http://127.0.0.1:8080/v1/chat/completions`**
-   - 模型名称自动填充为 **`Index-Translate-2B`**
-   - 按需要选择目标语言（如 `简体中文`、`English`、`日本語`），API Key 留空，点击 **`测试翻译连接`** 验证后点 **`保存`**
+   - 按需要选择目标语言（如 `简体中文`、`English`、`日本語`、`한국어`），API Key 留空，点击 **`测试翻译连接`** 验证后点 **`保存`**
 
 ---
 

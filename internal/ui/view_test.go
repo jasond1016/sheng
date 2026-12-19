@@ -509,11 +509,23 @@ func TestSettingsCohereAndFireRedVADControls(t *testing.T) {
 		t.Fatalf("expected FireRedVAD controls visible when switched to firered, texts=%q", tt.Texts())
 	}
 
+	if err := tt.Click("翻译"); err != nil {
+		t.Fatalf("switch to 翻译 tab: %v", err)
+	}
+	ctrl.State.TransProvider.Set(string(domain.TranslateProviderHyMT3))
+	tt.Frame()
+	if ctrl.State.TransModel.Peek() != "Hy-MT3-1.8B" || ctrl.State.TransEndpoint.Peek() != "http://127.0.0.1:8080/v1/chat/completions" {
+		t.Fatalf("expected Hy-MT3 preset applied, got model=%q ep=%q", ctrl.State.TransModel.Peek(), ctrl.State.TransEndpoint.Peek())
+	}
+
 	if err := tt.Click("保存"); err != nil {
 		t.Fatalf("save settings: %v", err)
 	}
 	if saved := ctrl.State.ASRModel.Peek(); saved != "CohereLabs/cohere-transcribe-2.0" {
 		t.Fatalf("expected Cohere preset model preserved, got %q", saved)
+	}
+	if saved := ctrl.State.TransModel.Peek(); saved != "Hy-MT3-1.8B" {
+		t.Fatalf("expected Hy-MT3 preset model preserved, got %q", saved)
 	}
 
 	if u := tt.Untracked(); len(u) > 0 {

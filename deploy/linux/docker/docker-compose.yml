@@ -20,6 +20,7 @@ services:
       - "${TRANSLATE_PARALLEL:-8}"
       - "-c"
       - "${TRANSLATE_CTX_TOTAL:-16384}"
+      - "--jinja"
       - "--reasoning"
       - "off"
       - "--alias"

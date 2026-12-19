@@ -25,6 +25,7 @@ var (
 	translateProviderOptions = []string{
 		string(domain.TranslateProviderDisabled),
 		string(domain.TranslateProviderIndexTranslate),
+		string(domain.TranslateProviderHyMT3),
 		string(domain.TranslateProviderOpenAI),
 		string(domain.TranslateProviderHTTP),
 	}
@@ -200,7 +201,9 @@ func translateSettingsTab(ctrl *app.Controller) {
 			ui.SelectNamed(st.TransProvider, translateProviderOptions, func(v string) string {
 				switch domain.TranslateProvider(v) {
 				case domain.TranslateProviderIndexTranslate:
-					return "Index-Translate 本地专职翻译 (推荐 · 英/日/中)"
+					return "Index-Translate 本地专职翻译 (Q8_0/Q4 · 中/英/日)"
+				case domain.TranslateProviderHyMT3:
+					return "Hy-MT3 混元本地翻译 (Q8_0 · 102 语种 · 推荐)"
 				case domain.TranslateProviderOpenAI:
 					return "OpenAI 兼容接口 (Ollama / LM Studio / 云端)"
 				case domain.TranslateProviderHTTP:
@@ -219,7 +222,7 @@ func translateSettingsTab(ctrl *app.Controller) {
 		ui.Row().Style(s.Direction(s.Horizontal), s.Width(s.Fill), s.Gap(10)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.Gap(4)).Children(func() {
 				ui.Text("模型名称").Style(fieldLabelStyle)
-				ui.TextInput(st.TransModel).Placeholder("Index-Translate-2B / qwen2.5:7b").Label("翻译模型").Style(s.Width(s.Fill))
+				ui.TextInput(st.TransModel).Placeholder("Hy-MT3-1.8B / Index-Translate-2B / qwen2.5:7b").Label("翻译模型").Style(s.Width(s.Fill))
 			})
 			ui.Column().Style(s.Width(160), s.Gap(4)).Children(func() {
 				ui.Text("目标语言").Style(fieldLabelStyle)
@@ -270,7 +273,7 @@ func translateSettingsTab(ctrl *app.Controller) {
 			)
 		})
 
-		ui.Text("支持 Index-Translate-2B / 9B（llama-server / vLLM，自动禁思考并套用专职翻译提示词）、Ollama / LM Studio / 云端 OpenAI，以及 DeepLX / LibreTranslate 等 HTTP JSON 服务。").
+		ui.Text("支持 Hy-MT3-1.8B (Q8_0，102 语种，官方无 system 提示词)、Index-Translate-2B / 9B (Q8_0 / Q4_K_M，自动禁思考)、Ollama / LM Studio / 云端 OpenAI，以及 DeepLX / LibreTranslate 等 HTTP JSON 服务。").
 			Style(mutedTextStyle)
 	})
 }
