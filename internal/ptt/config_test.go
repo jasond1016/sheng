@@ -251,4 +251,31 @@ func TestFileStoreDefaultPathsAndSiblingImport(t *testing.T) {
 	if string(afterPref) != prefPayload {
 		t.Fatalf("expected preferences.json unchanged after import")
 	}
+
+	// Cohere Transcribe 2 + TranscriptMode persistence & main-app import.
+	cohereCfg := DefaultConfig()
+	cohereCfg.ASR.Provider = domain.ASRProviderCohereASR
+	cohereCfg.ASR.Endpoint = "http://127.0.0.1:8001/v1/audio/transcriptions"
+	cohereCfg.ASR.Model = "CohereLabs/cohere-transcribe-2.0"
+	cohereCfg.ASR.TranscriptMode = ""
+	if err := store.Save(cohereCfg); err != nil {
+		t.Fatalf("Save Cohere config: %v", err)
+	}
+	loadedCohere, err := store.Load()
+	if err != nil {
+		t.Fatalf("Load Cohere config: %v", err)
+	}
+	if loadedCohere.ASR.Provider != domain.ASRProviderCohereASR || loadedCohere.ASR.TranscriptMode != "clean" {
+		t.Fatalf("expected normalized Cohere config with transcriptMode=clean, got %+v", loadedCohere.ASR)
+	}
+
+	mainCohere := domain.DefaultConfig()
+	mainCohere.ASR.Provider = domain.ASRProviderCohereASR
+	mainCohere.ASR.Endpoint = "http://10.0.0.8:8001/v1/audio/transcriptions"
+	mainCohere.ASR.Model = "CohereLabs/cohere-transcribe-2.0-nano"
+	mainCohere.ASR.TranscriptMode = "verbatim"
+	impCohere := ApplyMainImport(DefaultConfig(), mainCohere, false)
+	if impCohere.Config.ASR.Provider != domain.ASRProviderCohereASR || impCohere.Config.ASR.TranscriptMode != "verbatim" || impCohere.ASRSkippedReason != "" {
+		t.Fatalf("expected Cohere import to preserve provider & verbatim mode, got %+v", impCohere)
+	}
 }

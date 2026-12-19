@@ -13,11 +13,14 @@ var (
 		string(domain.ASRProviderMock),
 		string(domain.ASRProviderSenseVoice),
 		string(domain.ASRProviderQwen3ASR),
+		string(domain.ASRProviderCohereASR),
 		string(domain.ASRProviderCustomWS),
 		string(domain.ASRProviderOpenAIHTTP),
 	}
-	asrLanguageOptions  = []string{"auto", "zh", "en", "ja", "ko"}
-	asrTransportOptions = []string{"auto", "ws", "http-vad"}
+	asrLanguageOptions       = []string{"auto", "zh", "en", "ja", "ko"}
+	asrTransportOptions      = []string{"auto", "ws", "http-vad"}
+	asrTranscriptModeOptions = []string{"clean", "verbatim"}
+	vadModeOptions           = []string{string(domain.VADModeEnergy), string(domain.VADModeFireRed)}
 
 	translateProviderOptions = []string{
 		string(domain.TranslateProviderDisabled),
@@ -123,7 +126,7 @@ func asrSettingsTab(ctrl *app.Controller) {
 		ui.Row().Style(s.Direction(s.Horizontal), s.Width(s.Fill), s.Gap(10)).Children(func() {
 			ui.Column().Style(s.Grow(1), s.Gap(4)).Children(func() {
 				ui.Text("模型名称").Style(fieldLabelStyle)
-				ui.TextInput(st.ASRModel).Placeholder("iic/SenseVoiceSmall / Qwen/Qwen3-ASR-1.7B").Label("模型名称").Style(s.Width(s.Fill))
+				ui.TextInput(st.ASRModel).Placeholder("CohereLabs/cohere-transcribe-2.0 / iic/SenseVoiceSmall / Qwen/Qwen3-ASR-1.7B").Label("模型名称").Style(s.Width(s.Fill))
 			})
 			ui.Column().Style(s.Width(160), s.Gap(4)).Children(func() {
 				ui.Text("识别语言").Style(fieldLabelStyle)
@@ -143,6 +146,17 @@ func asrSettingsTab(ctrl *app.Controller) {
 						return v
 					}
 				}).Label("识别语言").Style(s.Width(s.Fill))
+			})
+		})
+
+		ui.Show(func() bool { return st.ASRProvider.Get() == string(domain.ASRProviderCohereASR) }, func() {
+			settingField("转录模式", func() {
+				ui.SelectNamed(st.ASRTranscriptMode, asrTranscriptModeOptions, func(v string) string {
+					if v == "verbatim" {
+						return "逐字模式 (verbatim · 保留原始口语停顿)"
+					}
+					return "顺滑模式 (clean · 自动去除口癖与重复，推荐)"
+				}).Label("转录模式").Style(s.Width(s.Fill))
 			})
 		})
 
@@ -174,7 +188,7 @@ func asrSettingsTab(ctrl *app.Controller) {
 			)
 		})
 
-		ui.Text("SenseVoice Small 支持 /api/v1/asr、/v1/audio/transcriptions 或 ws://；Qwen3-ASR 支持 OpenAI 兼容 HTTP 与 WebSocket。").
+		ui.Text("SenseVoice Small 支持 /api/v1/asr、/v1/audio/transcriptions 或 ws://；Qwen3-ASR 与 Cohere Transcribe 2 (2B / Nano 450M，支持 clean/verbatim) 走 /v1/audio/transcriptions。").
 			Style(mutedTextStyle)
 	})
 }
@@ -266,13 +280,64 @@ func audioSettingsTab(ctrl *app.Controller) {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(12)).Children(func() {
 		ui.Checkbox(st.AudioHighPass, "麦克风启用 80 Hz 高通滤波（减弱底噪与喷麦）")
 
-		ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
-			ui.Row().Style(s.Direction(s.Horizontal), s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
-				ui.Text("VAD 语音活动检测阈值").Style(fieldLabelStyle)
-				ui.Textf("%.0f dBFS", st.AudioVADThresh).Style(s.FontSize(12), s.TextColor(s.Palette.Text))
+		settingField("VAD 语音活动检测模式", func() {
+			ui.SelectNamed(st.AudioVADMode, vadModeOptions, func(v string) string {
+				if v == string(domain.VADModeFireRed) {
+					return "FireRedVAD 神经人声检测 (推荐 · 抗 BGM/杂音)"
+				}
+				return "内置能量阈值 (dBFS · 零依赖)"
+			}).Label("VAD 语音活动检测模式").Style(s.Width(s.Fill))
+		})
+
+		ui.Show(func() bool { return st.AudioVADMode.Get() != string(domain.VADModeFireRed) }, func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+				ui.Row().Style(s.Direction(s.Horizontal), s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
+					ui.Text("VAD 语音活动检测阈值").Style(fieldLabelStyle)
+					ui.Textf("%.0f dBFS", st.AudioVADThresh).Style(s.FontSize(12), s.TextColor(s.Palette.Text))
+				})
+				ui.Slider(st.AudioVADThresh, -65, -20).Label("VAD 语音检测阈值").Style(s.Width(s.Fill))
+				ui.Text("数值越低对轻声越敏感；安静会议室建议 -45 ~ -38 dBFS。").Style(mutedTextStyle)
 			})
-			ui.Slider(st.AudioVADThresh, -65, -20).Label("VAD 语音检测阈值").Style(s.Width(s.Fill))
-			ui.Text("数值越低对轻声越敏感；安静会议室建议 -45 ~ -38 dBFS。").Style(mutedTextStyle)
+		})
+
+		ui.Show(func() bool { return st.AudioVADMode.Get() == string(domain.VADModeFireRed) }, func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
+					ui.Row().Style(s.Direction(s.Horizontal), s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
+						ui.Text("FireRedVAD 人声置信度阈值").Style(fieldLabelStyle)
+						ui.Textf("%.2f", st.AudioFireRedThresh).Style(s.FontSize(12), s.TextColor(s.Palette.Text))
+					})
+					ui.Slider(st.AudioFireRedThresh, 0.15, 0.85).Label("FireRedVAD 人声置信度阈值").Style(s.Width(s.Fill))
+					ui.Text("越高越严格过滤背景音乐与键盘声（推荐 0.35～0.45）；连接失败时会自动回退内置能量检测。").Style(mutedTextStyle)
+				})
+
+				settingField("FireRedVAD 服务地址（留空自动复用当前 ASR 的 /ws/vad）", func() {
+					ui.TextInput(st.AudioVADEndpoint).
+						Placeholder("留空自动跟随 ASR，或填写 ws://127.0.0.1:50001/ws/vad").
+						Label("FireRedVAD 服务地址").
+						Style(s.Width(s.Fill))
+				})
+
+				ui.Row().Style(s.Direction(s.Horizontal), s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+					ui.Button("测试 VAD 连接").
+						Disabled(st.VADTesting).
+						OnClick(ctrl.TestVADConnection)
+					ui.Text(st.VADTestResult).Style(
+						s.FontSize(12),
+						s.Grow(1),
+						s.MaxLines(2),
+						s.Dynamic(func() s.Attr {
+							if st.VADTesting.Get() {
+								return s.TextColor(s.Palette.TextMuted)
+							}
+							if st.VADTestOK.Get() {
+								return s.TextColor(s.Palette.Success)
+							}
+							return s.TextColor(s.Palette.Danger)
+						}),
+					)
+				})
+			})
 		})
 
 		ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {

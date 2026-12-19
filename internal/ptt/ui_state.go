@@ -92,11 +92,12 @@ type SettingsVM struct {
 	HighPass    *ui.Signal[bool]
 	MicDevices  *ui.Signal[[]domain.AudioDevice]
 
-	ASRProvider *ui.Signal[string]
-	ASREndpoint *ui.Signal[string]
-	ASRModel    *ui.Signal[string]
-	ASRLanguage *ui.Signal[string]
-	ASRAPIKey   *ui.Signal[string]
+	ASRProvider       *ui.Signal[string]
+	ASREndpoint       *ui.Signal[string]
+	ASRModel          *ui.Signal[string]
+	ASRLanguage       *ui.Signal[string]
+	ASRTranscriptMode *ui.Signal[string]
+	ASRAPIKey         *ui.Signal[string]
 
 	TransProvider   *ui.Signal[string]
 	TransEndpoint   *ui.Signal[string]
@@ -138,11 +139,12 @@ func NewSettingsVM() *SettingsVM {
 		HighPass:    ui.NewSignal(def.HighPass),
 		MicDevices:  ui.NewSignalFunc([]domain.AudioDevice(nil), sameAudioDevices),
 
-		ASRProvider: ui.NewSignal(string(def.ASR.Provider)),
-		ASREndpoint: ui.NewSignal(def.ASR.Endpoint),
-		ASRModel:    ui.NewSignal(def.ASR.Model),
-		ASRLanguage: ui.NewSignal(def.ASR.Language),
-		ASRAPIKey:   ui.NewSignal(""),
+		ASRProvider:       ui.NewSignal(string(def.ASR.Provider)),
+		ASREndpoint:       ui.NewSignal(def.ASR.Endpoint),
+		ASRModel:          ui.NewSignal(def.ASR.Model),
+		ASRLanguage:       ui.NewSignal(def.ASR.Language),
+		ASRTranscriptMode: ui.NewSignal(def.ASR.TranscriptMode),
+		ASRAPIKey:         ui.NewSignal(""),
 
 		TransProvider:   ui.NewSignal(string(def.Translate.Provider)),
 		TransEndpoint:   ui.NewSignal(def.Translate.Endpoint),
@@ -183,6 +185,7 @@ func (vm *SettingsVM) SyncFromConfig(cfg Config, asrKey, transKey string) {
 	vm.ASREndpoint.Set(c.ASR.Endpoint)
 	vm.ASRModel.Set(c.ASR.Model)
 	vm.ASRLanguage.Set(c.ASR.Language)
+	vm.ASRTranscriptMode.Set(c.ASR.TranscriptMode)
 	vm.ASRAPIKey.Set(asrKey)
 
 	vm.TransProvider.Set(string(c.Translate.Provider))
@@ -215,13 +218,14 @@ func (vm *SettingsVM) BuildConfig() Config {
 		HighPass:            vm.HighPass.Peek(),
 		VADThreshDB:         vad,
 		ASR: domain.ASRConfig{
-			Provider:   domain.ASRProvider(vm.ASRProvider.Peek()),
-			Endpoint:   strings.TrimSpace(vm.ASREndpoint.Peek()),
-			Model:      strings.TrimSpace(vm.ASRModel.Peek()),
-			Language:   vm.ASRLanguage.Peek(),
-			Transport:  "http-vad",
-			ChunkMs:    def.ASR.ChunkMs,
-			MaxUtterMs: def.ASR.MaxUtterMs,
+			Provider:       domain.ASRProvider(vm.ASRProvider.Peek()),
+			Endpoint:       strings.TrimSpace(vm.ASREndpoint.Peek()),
+			Model:          strings.TrimSpace(vm.ASRModel.Peek()),
+			Language:       vm.ASRLanguage.Peek(),
+			Transport:      "http-vad",
+			TranscriptMode: vm.ASRTranscriptMode.Peek(),
+			ChunkMs:        def.ASR.ChunkMs,
+			MaxUtterMs:     def.ASR.MaxUtterMs,
 		},
 		Translate: domain.TranslateConfig{
 			Provider:   domain.TranslateProvider(vm.TransProvider.Peek()),
@@ -236,12 +240,16 @@ func (vm *SettingsVM) BuildConfig() Config {
 
 // ApplyASRProviderPreset updates endpoint and model to the provider's defaults when appropriate.
 func (vm *SettingsVM) ApplyASRProviderPreset(provider string) {
-	ep, model, _ := domain.DefaultASRPreset(domain.ASRProvider(provider))
+	p := domain.ASRProvider(provider)
+	ep, model, _ := domain.DefaultASRPreset(p)
 	if domain.IsKnownDefaultASREndpoint(vm.ASREndpoint.Peek()) {
 		vm.ASREndpoint.Set(ep)
 	}
 	if model != "" {
 		vm.ASRModel.Set(model)
+	}
+	if p == domain.ASRProviderCohereASR && strings.TrimSpace(vm.ASRTranscriptMode.Peek()) == "" {
+		vm.ASRTranscriptMode.Set("clean")
 	}
 }
 

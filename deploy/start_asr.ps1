@@ -5,6 +5,9 @@
     [ValidateSet("ms", "hf")]
     [string]$Hub = "ms",
     [string]$Model = "iic/SenseVoiceSmall",
+    [ValidateSet("auto", "firered", "fsmn", "none")]
+    [string]$VAD = "auto",
+    [string]$VADModel = "",
     [string]$PythonExe = ""
 )
 
@@ -43,15 +46,31 @@ if ($Model -eq "iic/SenseVoiceSmall") {
     }
 }
 
+if ([string]::IsNullOrWhiteSpace($VADModel)) {
+    $localVAD = Join-Path $DeployDir "models\FireRedVAD"
+    if (Test-Path $localVAD) {
+        $VADModel = $localVAD
+    }
+}
+
 Write-Host "[Live Transcribe ASR] 启动 SenseVoice Small 服务..." -ForegroundColor Green
 Write-Host "  Python: $PythonExe"
 Write-Host "  地址:   http://${ListenHost}:${Port}/api/v1/asr"
+Write-Host "  VAD WS: ws://${ListenHost}:${Port}/ws/vad (mode=$VAD)"
 Write-Host "  模型:   $Model (hub=$Hub, device=$Device)"
 Write-Host ""
 
-& $PythonExe $ServerScript `
-    --host $ListenHost `
-    --port $Port `
-    --model $Model `
-    --device $Device `
-    --hub $Hub
+$pyArgs = @(
+    $ServerScript,
+    "--host", $ListenHost,
+    "--port", "$Port",
+    "--model", $Model,
+    "--device", $Device,
+    "--hub", $Hub,
+    "--vad", $VAD
+)
+if (-not [string]::IsNullOrWhiteSpace($VADModel)) {
+    $pyArgs += @("--vad-model", $VADModel)
+}
+
+& $PythonExe @pyArgs

@@ -1,8 +1,8 @@
 # Debian 12 + RTX 4080 16GB 服务器部署指南
 
-本目录为 **拾声 (Sheng Live) / 落字 (Sheng Key)** 提供两套面向 **Debian 12 (Bookworm) + RTX 4080 16GB** 的完整服务端部署方案（均复用上层的 [`sensevoice_server.py`](../sensevoice_server.py) 与 [`qwen3_asr_server.py`](../qwen3_asr_server.py)）：
+本目录为 **拾声 (Sheng Live) / 落字 (Sheng Key)** 提供两套面向 **Debian 12 (Bookworm) + RTX 4080 16GB** 的完整服务端部署方案（均复用上层的 [`sensevoice_server.py`](../sensevoice_server.py)、[`qwen3_asr_server.py`](../qwen3_asr_server.py)、[`cohere_asr_server.py`](../cohere_asr_server.py) 与共享 [`firered_vad.py`](../firered_vad.py)）：
 
-- **方案 A：[`docker/`](docker/)（推荐）** —— 基于 `Docker Compose`，翻译直接使用官方 `ghcr.io/ggml-org/llama.cpp:server-cuda`，ASR 使用 `--profile sensevoice` / `--profile qwen3` 一键切换，彻底避开宿主机 `GLIBC` 与 Python 版本差异。
+- **方案 A：[`docker/`](docker/)（推荐）** —— 基于 `Docker Compose`，翻译直接使用官方 `ghcr.io/ggml-org/llama.cpp:server-cuda`，ASR 使用 `--profile sensevoice` / `--profile qwen3` / `--profile cohere` 一键切换，彻底避开宿主机 `GLIBC` 与 Python 版本差异。
 - **方案 B：[`systemd/`](systemd/)** —— 宿主机直装方案，使用源码编译的 CUDA 版 `llama-server` + `uv` 托管独立 Python 3.12 环境 + `systemd` 守护进程。
 
 > [!IMPORTANT]
@@ -19,10 +19,11 @@
 | 组合 | 预估显存占用 | 特点与适用场景 |
 | :--- | :--- | :--- |
 | **SenseVoice Small + Index-Translate-2B (`Q4_K_M`/`Q8_0`, `-np 8`)** | `~4.0–5.0 GB / 16 GB` | 多人并发最稳、启动秒级、抗高峰强；显存还富余超过 10 GB，翻译也可换成 **`Index-Translate-9B-GGUF` (`Q4_K_M`)** |
-| **Qwen3-ASR-1.7B (`vLLM`) + Index-Translate-2B (`Q4_K_M`/`Q8_0`, `-np 8`)** | `~11.5–12.5 GB / 16 GB` | 长句与中英日混说准确率更高，4080 + 原生 Linux `vLLM` 下单句通常仅需百毫秒级（`gpu_memory_utilization=0.55` 约占 `8.8 GB`，给 `llama-server` 留足 `~7 GB`） |
+| **Cohere Transcribe 2 (2B) + Index-Translate-2B/9B (`Q4_K_M`, `-np 8`)** | `~6.5–11.5 GB / 16 GB` | 2026-12 新推荐：中/日/英/韩高准度且支持 `clean` 去口癖模式，解码比 Qwen3-ASR 更快更省显存；配合内嵌 FireRedVAD（CPU ONNX）抗噪极佳 |
+| **Qwen3-ASR-1.7B (`vLLM`) + Index-Translate-2B (`Q4_K_M`/`Q8_0`, `-np 8`)** | `~11.5–12.5 GB / 16 GB` | 长句、粤语/22 方言与中英日混说准确率高，4080 + 原生 Linux `vLLM` 下单句通常仅需百毫秒级（`gpu_memory_utilization=0.55` 约占 `8.8 GB`，给 `llama-server` 留足 `~7 GB`） |
 
 > [!TIP]
-> **同卡互斥提醒**：`SenseVoice Small` 与 `Qwen3-ASR-1.7B` 同一时间建议只运行其中一个 ASR 服务，避免双 ASR 抢占显存；配套脚本中的 `manage.sh up` 与 `install_services.sh --enable` 已自动处理互斥停服。
+> **同卡互斥提醒**：`SenseVoice Small`、`Qwen3-ASR-1.7B` 与 `Cohere Transcribe 2` 同一时间建议只运行其中一个 ASR 服务，避免多 ASR 抢占显存；配套脚本中的 `manage.sh up` 与 `install_services.sh --enable` 已自动处理互斥停服。所有 ASR 服务默认内嵌 CPU 版 **FireRedVAD**，无需额外 GPU 显存即可提供预过滤与 `/ws/vad` 流式接口。
 
 ---
 
@@ -107,17 +108,20 @@ nano .env
 ./manage.sh up sensevoice
 
 # 选项 2：切换为 Qwen3-ASR-1.7B vLLM (:8000) + Index-Translate-2B (:8080)
-# （会自动先停掉 sensevoice，避免双 ASR 抢显存）
+# （会自动先停掉其他 ASR 服务，避免抢显存）
 ./manage.sh up qwen3
+
+# 选项 3：切换为 Cohere Transcribe 2 (:8001) + Index-Translate-2B (:8080)
+./manage.sh up cohere
 ```
 
 ### 3. 日常运维命令
 
 ```bash
 ./manage.sh status            # 查看容器状态与 GPU 显存占用
-./manage.sh health            # 探活 :8080 / :50000 / :8000 的 /health 接口
+./manage.sh health            # 探活 :8080 / :50000 / :8000 / :8001 的 /health 接口
 ./manage.sh logs              # 实时查看全部容器日志
-./manage.sh logs qwen3-asr    # 仅查看 Qwen3-ASR 日志
+./manage.sh logs cohere-asr   # 仅查看 Cohere Transcribe 2 日志
 ./manage.sh down              # 停止并移除全部容器
 ```
 
@@ -153,10 +157,11 @@ sudo ./install_llama_cpp.sh --install-deps
 ### 3. 安装 ASR 运行时（`uv` 独立 Python 3.12 + 虚拟环境）
 
 ```bash
-# 仅装 SenseVoice：      sudo ./install_asr.sh sensevoice
-# 仅装 Qwen3-ASR(vLLM)： sudo ./install_asr.sh qwen3
-# 两个都装：
-sudo ./install_asr.sh both
+# 仅装 SenseVoice：          sudo ./install_asr.sh sensevoice
+# 仅装 Qwen3-ASR(vLLM)：     sudo ./install_asr.sh qwen3
+# 仅装 Cohere Transcribe 2： sudo ./install_asr.sh cohere
+# 全部安装：
+sudo ./install_asr.sh all
 ```
 
 > 如服务器在国内网络，可在安装前传入 PyPI 镜像环境变量，例如：
@@ -170,6 +175,9 @@ sudo ./install_services.sh --enable sensevoice --start
 
 # 或启用并启动「Qwen3-ASR vLLM + 翻译」
 sudo ./install_services.sh --enable qwen3 --start
+
+# 或启用并启动「Cohere Transcribe 2 + 翻译」
+sudo ./install_services.sh --enable cohere --start
 ```
 
 配置文件位于 **`/etc/live-transcribe.env`**，改完端口、模型路径、并发数后重启对应服务生效：
@@ -197,12 +205,15 @@ journalctl -u live-transcribe-translate -u live-transcribe-qwen3-asr -f
    sudo ufw allow from 192.168.0.0/16 to any port 8080 proto tcp   # Index-Translate-2B
    sudo ufw allow from 192.168.0.0/16 to any port 50000 proto tcp  # SenseVoice Small
    sudo ufw allow from 192.168.0.0/16 to any port 8000 proto tcp   # Qwen3-ASR-1.7B
+   sudo ufw allow from 192.168.0.0/16 to any port 8001 proto tcp   # Cohere Transcribe 2
    ```
-   （如用原生 `nftables`，在入站规则中放行 TCP `8080` 与 `50000` / `8000` 即可。）
+   （如用原生 `nftables`，在入站规则中放行 TCP `8080` 与 `50000` / `8000` / `8001` 即可。）
 
 2. **客户端「设置 (`Ctrl+,`)」填写方式**：
    - **SenseVoice Small**：`http://<4080服务器IP>:50000/api/v1/asr`
    - **Qwen3-ASR (`v1/audio/transcriptions`)**：`http://<4080服务器IP>:8000/v1/audio/transcriptions`
+   - **Cohere Transcribe 2**：`http://<4080服务器IP>:8001/v1/audio/transcriptions`（模型填 `CohereLabs/cohere-transcribe-2.0`）
+   - **FireRedVAD**：在「音频与桌面」中切换为 `FireRedVAD 神经人声检测`，服务地址留空即可自动走当前 ASR 的 `ws://<4080服务器IP>:<ASR端口>/ws/vad`
    - **Index-Translate 本地专职翻译**：`http://<4080服务器IP>:8080/v1/chat/completions`，模型填 `Index-Translate-2B`
    - **多人局域网共享**：建议客户端保持关闭「实时流式防抖预览翻译」，仅开启分句异步翻译。
 

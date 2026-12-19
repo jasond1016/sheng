@@ -473,3 +473,53 @@ func TestTranscriptSpeakersLeftAligned(t *testing.T) {
 		t.Fatalf("static effects detected: %v", se)
 	}
 }
+
+func TestSettingsCohereAndFireRedVADControls(t *testing.T) {
+	ctrl, _, _ := newTestController()
+	defer ctrl.Shutdown()
+
+	tt := ui.NewTester(func() { RootView(ctrl) }, 960, 660)
+	waitUntil(t, tt, 2*time.Second, func() bool {
+		return len(ctrl.State.Devices.Peek()) == 2
+	}, "initial device enumeration")
+
+	if err := tt.Click("设置"); err != nil {
+		t.Fatalf("open settings: %v", err)
+	}
+	if tt.HasText("转录模式") {
+		t.Fatalf("did not expect Cohere 转录模式 visible for default Mock provider")
+	}
+
+	ctrl.State.ASRProvider.Set(string(domain.ASRProviderCohereASR))
+	tt.Frame()
+	if !tt.HasText("转录模式") {
+		t.Fatalf("expected 转录模式 visible for Cohere Transcribe 2, texts=%q", tt.Texts())
+	}
+
+	if err := tt.Click("音频与桌面"); err != nil {
+		t.Fatalf("switch to 音频与桌面 tab: %v", err)
+	}
+	if !tt.HasText("VAD 语音活动检测模式") || tt.HasText("测试 VAD 连接") {
+		t.Fatalf("expected energy VAD controls initially, texts=%q", tt.Texts())
+	}
+
+	ctrl.State.AudioVADMode.Set(string(domain.VADModeFireRed))
+	tt.Frame()
+	if !tt.HasText("FireRedVAD 人声置信度阈值") || !tt.HasText("测试 VAD 连接") {
+		t.Fatalf("expected FireRedVAD controls visible when switched to firered, texts=%q", tt.Texts())
+	}
+
+	if err := tt.Click("保存"); err != nil {
+		t.Fatalf("save settings: %v", err)
+	}
+	if saved := ctrl.State.ASRModel.Peek(); saved != "CohereLabs/cohere-transcribe-2.0" {
+		t.Fatalf("expected Cohere preset model preserved, got %q", saved)
+	}
+
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked signal reads detected: %v", u)
+	}
+	if se := tt.StaticEffects(); len(se) > 0 {
+		t.Fatalf("static effects detected: %v", se)
+	}
+}

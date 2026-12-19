@@ -1,7 +1,11 @@
 /build/
 /.mygo/
 mygo_windows_*.syso
+__pycache__/
 /deploy/.venv-asr/
+/deploy/.venv-cohere/
+/deploy/.venv-qwen/
+/deploy/.venv-vad/
 /deploy/models/
 /deploy/linux/docker/.env
 

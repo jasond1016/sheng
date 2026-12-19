@@ -23,6 +23,16 @@ var senseVoiceLanguages = map[string]struct{}{
 	"yue":      {},
 	"ja":       {},
 	"ko":       {},
+	"fr":       {},
+	"de":       {},
+	"es":       {},
+	"it":       {},
+	"pt":       {},
+	"el":       {},
+	"nl":       {},
+	"pl":       {},
+	"vi":       {},
+	"ar":       {},
 	"nospeech": {},
 }
 
@@ -36,21 +46,49 @@ var senseVoiceEmotions = map[string]struct{}{
 	"SURPRISED": {},
 }
 
-var qwenLanguageMap = map[string]string{
-	"chinese":   "zh",
-	"mandarin":  "zh",
-	"zh":        "zh",
-	"english":   "en",
-	"en":        "en",
-	"japanese":  "ja",
-	"ja":        "ja",
-	"korean":    "ko",
-	"ko":        "ko",
-	"cantonese": "yue",
-	"yue":       "yue",
-	"french":    "fr",
-	"german":    "de",
-	"spanish":   "es",
+var isoLanguageMap = map[string]string{
+	"chinese":    "zh",
+	"mandarin":   "zh",
+	"zh":         "zh",
+	"english":    "en",
+	"en":         "en",
+	"japanese":   "ja",
+	"ja":         "ja",
+	"korean":     "ko",
+	"ko":         "ko",
+	"cantonese":  "yue",
+	"yue":        "yue",
+	"french":     "fr",
+	"fr":         "fr",
+	"german":     "de",
+	"de":         "de",
+	"spanish":    "es",
+	"es":         "es",
+	"italian":    "it",
+	"it":         "it",
+	"portuguese": "pt",
+	"pt":         "pt",
+	"greek":      "el",
+	"el":         "el",
+	"dutch":      "nl",
+	"nl":         "nl",
+	"polish":     "pl",
+	"pl":         "pl",
+	"vietnamese": "vi",
+	"vi":         "vi",
+	"arabic":     "ar",
+	"ar":         "ar",
+}
+
+func normalizeISOLang(raw string) string {
+	low := strings.ToLower(strings.TrimSpace(raw))
+	if low == "" || low == "none" || low == "unknown" {
+		return ""
+	}
+	if mapped, ok := isoLanguageMap[low]; ok {
+		return mapped
+	}
+	return low
 }
 
 // ParseSenseVoiceTags extracts language and emotion from SenseVoice `<|...|>` tokens
@@ -103,29 +141,23 @@ func ParseQwen3Text(raw string) (text, lang string) {
 
 	lower := strings.ToLower(prefix)
 	lower = strings.TrimSpace(strings.TrimPrefix(lower, "language"))
-	if lower != "" && lower != "none" && lower != "unknown" {
-		if mapped, ok := qwenLanguageMap[lower]; ok {
-			lang = mapped
-		} else {
-			lang = lower
-		}
-	}
+	lang = normalizeISOLang(lower)
 	return clean, lang
 }
 
 type rawASRResponse struct {
-	Type       string `json:"type"`
-	Mode       string `json:"mode"`
-	Text       string `json:"text"`
-	Delta      string `json:"delta"`
-	Transcript string `json:"transcript"`
-	CleanText  string `json:"clean_text"`
-	Language   string `json:"language"`
-	Lang       string `json:"lang"`
-	Emotion    string `json:"emotion"`
-	IsFinal    *bool  `json:"is_final"`
-	Final      *bool  `json:"final"`
-	Detail     string `json:"detail"`
+	Type       string          `json:"type"`
+	Mode       string          `json:"mode"`
+	Text       string          `json:"text"`
+	Delta      string          `json:"delta"`
+	Transcript string          `json:"transcript"`
+	CleanText  string          `json:"clean_text"`
+	Language   string          `json:"language"`
+	Lang       string          `json:"lang"`
+	Emotion    string          `json:"emotion"`
+	IsFinal    *bool           `json:"is_final"`
+	Final      *bool           `json:"final"`
+	Detail     string          `json:"detail"`
 	Error      json.RawMessage `json:"error"`
 	Result     []struct {
 		Text      string `json:"text"`
@@ -238,7 +270,7 @@ func normalizeParsedText(_ domain.ASRProvider, rawText, lang, emotion string, is
 	if !isDelta {
 		text = strings.TrimSpace(text)
 	}
-	lang = strings.ToLower(strings.TrimSpace(lang))
+	lang = normalizeISOLang(lang)
 	emotion = strings.ToLower(strings.TrimSpace(emotion))
 	return ParsedPayload{
 		Text:     text,

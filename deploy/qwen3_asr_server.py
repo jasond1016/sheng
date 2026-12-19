@@ -36,6 +36,15 @@ import soundfile as sf
 import torch
 from qwen_asr import Qwen3ASRModel
 
+from firered_vad import (
+    DEFAULT_VAD_ONNX_REPO,
+    FireRedVADManager,
+    handle_vad_websocket,
+    is_websocket_upgrade,
+    maybe_create_vad,
+    smart_join_transcripts,
+)
+
 TARGET_SAMPLE_RATE = 16000
 MAX_BODY_BYTES = 32 * 1024 * 1024
 
@@ -204,6 +213,7 @@ class QwenASREngine:
         backend_name: str = "auto",
         gpu_memory_utilization: float = 0.55,
         max_model_len: int = 8192,
+        vad_manager: Optional[FireRedVADManager] = None,
     ) -> None:
         if device == "auto":
             device = "cuda:0" if torch.cuda.is_available() else "cpu"
@@ -211,6 +221,7 @@ class QwenASREngine:
         self.device = device
         self.dtype = resolve_dtype(dtype_name, device)
         self.backend = resolve_backend(backend_name)
+        self.vad_manager = vad_manager
         self._lock = threading.Lock()
 
         if self.backend == "vllm":
@@ -248,20 +259,36 @@ class QwenASREngine:
         logger.info("Qwen3-ASR ready on %s (%s)", device, self.dtype)
 
     def infer_one(self, wav: np.ndarray, lang_hint: Optional[str]) -> tuple[str, str]:
-        if wav.size == 0:
-            return "", ""
         qwen_lang = hint_to_qwen_language(lang_hint)
-        with self._lock:
-            res = self.model.transcribe(
-                audio=(wav, TARGET_SAMPLE_RATE),
-                language=qwen_lang,
-            )
-        if not res:
+        if wav.size == 0 or float(np.max(np.abs(wav))) < 1e-6:
             return "", qwen_language_to_iso(qwen_lang)
-        first = res[0]
-        text = (first.text or "").strip()
-        iso_lang = qwen_language_to_iso(first.language or qwen_lang)
-        return text, iso_lang
+
+        if self.vad_manager is not None:
+            chunks = self.vad_manager.detect_and_extract(wav)
+            if not chunks:
+                return "", qwen_language_to_iso(qwen_lang)
+        else:
+            chunks = [wav]
+
+        texts: List[str] = []
+        iso_lang = qwen_language_to_iso(qwen_lang)
+        for chunk in chunks:
+            with self._lock:
+                res = self.model.transcribe(
+                    audio=(chunk, TARGET_SAMPLE_RATE),
+                    language=qwen_lang,
+                )
+            if not res:
+                continue
+            first = res[0]
+            txt = (first.text or "").strip()
+            if txt:
+                texts.append(txt)
+            if not iso_lang or iso_lang == qwen_language_to_iso(qwen_lang):
+                detected = qwen_language_to_iso(first.language or qwen_lang)
+                if detected:
+                    iso_lang = detected
+        return smart_join_transcripts(texts), iso_lang
 
 
 def make_handler(engine: QwenASREngine) -> type[BaseHTTPRequestHandler]:
@@ -293,19 +320,27 @@ def make_handler(engine: QwenASREngine) -> type[BaseHTTPRequestHandler]:
 
         def do_GET(self) -> None:  # noqa: N802
             path = urlparse(self.path).path.rstrip("/") or "/"
+            if path == "/ws/vad" and is_websocket_upgrade(self.headers):
+                handle_vad_websocket(self, getattr(engine, "vad_manager", None))
+                return
             if path in {"/health", "/v1/models"}:
                 if path == "/v1/models":
                     self._send_json(HTTPStatus.OK, {
                         "object": "list",
-                        "data": [{"id": "Qwen/Qwen3-ASR-1.7B", "object": "model", "owned_by": "qwen-asr"}],
+                        "data": [{"id": engine.model_id, "object": "model", "owned_by": "qwen-asr"}],
                     })
                     return
+                vad_mgr = getattr(engine, "vad_manager", None)
                 self._send_json(HTTPStatus.OK, {
                     "status": "ok",
                     "model": engine.model_id,
                     "backend": engine.backend,
                     "device": engine.device,
                     "dtype": str(engine.dtype),
+                    "vad": {
+                        "enabled": vad_mgr is not None,
+                        "backend": getattr(vad_mgr, "backend_name", None),
+                    },
                 })
                 return
             self._send_json(HTTPStatus.NOT_FOUND, {"detail": f"not found: {path}"})
@@ -399,11 +434,21 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--backend", default="auto", choices=["auto", "vllm", "transformers"], help="Inference backend")
     parser.add_argument("--gpu-memory-utilization", type=float, default=0.55, help="vLLM GPU memory utilization")
     parser.add_argument("--max-model-len", type=int, default=8192, help="vLLM max sequence length")
+    parser.add_argument("--vad", default="auto", choices=["auto", "firered", "none"], help="Pre-ASR & /ws/vad FireRedVAD mode")
+    parser.add_argument("--vad-model", default=DEFAULT_VAD_ONNX_REPO, help="FireRedVAD HF repo or local model dir")
+    parser.add_argument("--vad-backend", default="auto", choices=["auto", "onnx", "torch"], help="FireRedVAD runtime backend")
+    parser.add_argument("--vad-threshold", type=float, default=0.40, help="FireRedVAD speech threshold (default: 0.40)")
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
+    vad_manager = maybe_create_vad(
+        mode=args.vad,
+        model_spec=args.vad_model,
+        backend=args.vad_backend,
+        threshold=args.vad_threshold,
+    )
     engine = QwenASREngine(
         model_id=args.model,
         device=args.device,
@@ -412,12 +457,14 @@ def main() -> None:
         backend_name=args.backend,
         gpu_memory_utilization=args.gpu_memory_utilization,
         max_model_len=args.max_model_len,
+        vad_manager=vad_manager,
     )
     server = ThreadingHTTPServer((args.host, args.port), make_handler(engine))
     logger.info(
-        "Listening on http://%s:%d (endpoints: /health, /v1/audio/transcriptions, /api/v1/asr)",
+        "Listening on http://%s:%d (endpoints: /health, /ws/vad, /v1/audio/transcriptions, /api/v1/asr | vad=%s)",
         args.host,
         args.port,
+        vad_manager.backend_name if vad_manager else "disabled",
     )
 
     def _shutdown(_signum: int, _frame: Any) -> None:

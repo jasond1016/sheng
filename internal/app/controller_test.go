@@ -27,6 +27,7 @@ import (
 	"sheng/internal/domain"
 	"sheng/internal/export"
 	"sheng/internal/storage"
+	"sheng/internal/wsconn"
 )
 
 type pulseStream struct {
@@ -847,6 +848,178 @@ func TestControllerDecoupledOutOfOrderTranslation(t *testing.T) {
 			t.Fatalf("stored[%d] mismatch: got (%q, %q), want (%q, %q)", i, stored[i].Text, stored[i].Translation, w.text, w.trans)
 		}
 	}
+}
+
+func TestControllerCoherePresetAndFireRedVAD(t *testing.T) {
+	var (
+		mu             sync.Mutex
+		vadAllowSpeech atomic.Bool
+		asrCalls       int
+		gotMode        string
+	)
+	vadAllowSpeech.Store(false)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/ws/vad":
+			key := r.Header.Get("Sec-WebSocket-Key")
+			hj := w.(http.Hijacker)
+			conn, rw, err := hj.Hijack()
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			resp := "HTTP/1.1 101 Switching Protocols\r\n" +
+				"Upgrade: websocket\r\n" +
+				"Connection: Upgrade\r\n" +
+				"Sec-WebSocket-Accept: " + wsconn.ComputeAcceptKey(key) + "\r\n\r\n"
+			_, _ = io.WriteString(conn, resp)
+
+			f, err := readTestWSFrame(rw.Reader)
+			if err != nil || f.opcode == wsconn.OpClose {
+				return
+			}
+			_ = writeTestWSFrame(conn, wsconn.OpText, []byte(`{"type":"ready","backend":"firered-onnx"}`))
+			for {
+				f, err := readTestWSFrame(rw.Reader)
+				if err != nil {
+					return
+				}
+				switch f.opcode {
+				case wsconn.OpBinary:
+					if vadAllowSpeech.Load() {
+						_ = writeTestWSFrame(conn, wsconn.OpText, []byte(`{"type":"vad","speaking":true,"prob":0.92}`))
+					} else {
+						_ = writeTestWSFrame(conn, wsconn.OpText, []byte(`{"type":"vad","speaking":false,"prob":0.08}`))
+					}
+				case wsconn.OpClose:
+					return
+				}
+			}
+
+		case "/v1/audio/transcriptions":
+			if err := r.ParseMultipartForm(4 << 20); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			file, _, err := r.FormFile("file")
+			if err != nil {
+				http.Error(w, "missing file", http.StatusBadRequest)
+				return
+			}
+			data, _ := io.ReadAll(file)
+			_ = file.Close()
+			w.Header().Set("Content-Type", "application/json")
+			if len(data) <= 7000 {
+				_, _ = w.Write([]byte(`{"text":""}`))
+				return
+			}
+			mu.Lock()
+			asrCalls++
+			gotMode = r.FormValue("transcript_mode")
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"text":"Cohere clean output.","language":"English"}`))
+
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	// Loud constant audio triggers energy VAD (speaking=true), letting FireRedVAD decide.
+	micStream := newPulseStream(0.45)
+	devs := []audiocapture.Device{
+		{ID: "mic-1", Name: "Studio Mic", Kind: audiocapture.KindMicrophone, Channels: 1, SampleRate: 16000, IsDefault: true},
+	}
+	fb := audiocapture.NewFakeBackend(devs, func(req audiocapture.StreamRequest) (audiocapture.Stream, error) {
+		if req.SystemAudio {
+			return nil, io.EOF
+		}
+		return micStream, nil
+	})
+
+	cfg := domain.DefaultConfig()
+	cfg.Audio.SystemEnabled = false
+	store := config.NewMemoryStore(cfg)
+	ctrl := NewController(store, audio.NewDualCapturer(fb), nil)
+	ctrl.EnableTestUIQueue()
+
+	// Switching to Cohere preset should populate endpoint/model/clean transcriptMode.
+	ctrl.ApplyASRProviderPreset(string(domain.ASRProviderCohereASR))
+	if ctrl.State.ASRTranscriptMode.Peek() != "clean" || ctrl.State.ASRModel.Peek() != "CohereLabs/cohere-transcribe-2.0" {
+		t.Fatalf("unexpected Cohere preset state: mode=%q model=%q", ctrl.State.ASRTranscriptMode.Peek(), ctrl.State.ASRModel.Peek())
+	}
+
+	ctrl.State.ASRProvider.Set(string(domain.ASRProviderCohereASR))
+	ctrl.State.ASREndpoint.Set(srv.URL + "/v1/audio/transcriptions")
+	ctrl.State.AudioVADMode.Set(string(domain.VADModeFireRed))
+	ctrl.State.AudioFireRedThresh.Set(0.45)
+	ctrl.State.AudioVADEndpoint.Set("")
+	ctrl.SaveSettingsFromSignals()
+
+	// Probe FireRedVAD auto-derived endpoint.
+	ctrl.TestVADConnection()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		ctrl.DrainTestUI()
+		if !ctrl.State.VADTesting.Peek() {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if !ctrl.State.VADTestOK.Peek() || !strings.Contains(ctrl.State.VADTestResult.Peek(), "firered-onnx") {
+		t.Fatalf("expected FireRedVAD Ping success, got ok=%v msg=%q", ctrl.State.VADTestOK.Peek(), ctrl.State.VADTestResult.Peek())
+	}
+
+	// Start recording while FireRedVAD rejects audio as non-speech -> zero ASR transcriptions.
+	ctrl.StartRecording()
+	ctrl.DrainTestUI()
+	time.Sleep(260 * time.Millisecond)
+	mu.Lock()
+	callsBefore := asrCalls
+	mu.Unlock()
+	if callsBefore != 0 {
+		ctrl.StopRecording()
+		t.Fatalf("expected FireRedVAD suppression to prevent ASR upload, got %d calls", callsBefore)
+	}
+
+	// Allow speech for >200ms then suppress again to trigger utterance commit.
+	vadAllowSpeech.Store(true)
+	time.Sleep(280 * time.Millisecond)
+	vadAllowSpeech.Store(false)
+
+	deadline = time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		ctrl.DrainTestUI()
+		if len(ctrl.State.Segments.Peek()) >= 1 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	ctrl.StopRecording()
+	ctrl.DrainTestUI()
+
+	segs := ctrl.State.Segments.Peek()
+	if len(segs) == 0 || segs[0].Text.Peek() != "Cohere clean output." || segs[0].Language != "en" {
+		t.Fatalf("unexpected Cohere+FireRedVAD segments: %+v", segs)
+	}
+	mu.Lock()
+	modeUsed := gotMode
+	mu.Unlock()
+	if modeUsed != "clean" {
+		t.Fatalf("expected transcript_mode=clean, got %q", modeUsed)
+	}
+
+	// Unreachable FireRedVAD endpoint must gracefully fall back to built-in energy VAD without failing recording.
+	ctrl.State.AudioVADEndpoint.Set("ws://127.0.0.1:1/ws/vad")
+	ctrl.SaveSettingsFromSignals()
+	ctrl.StartRecording()
+	ctrl.DrainTestUI()
+	if !ctrl.State.Recording.Peek() {
+		t.Fatalf("expected recording to succeed with graceful energy-VAD fallback, status=%q err=%q", ctrl.State.StatusText.Peek(), ctrl.State.ErrorText.Peek())
+	}
+	ctrl.StopRecording()
+	ctrl.DrainTestUI()
 }
 
 type rawWSFrame struct {

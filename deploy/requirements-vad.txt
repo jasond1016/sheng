@@ -1,0 +1,8 @@
+# Standalone FireRedVAD (CPU ONNX + WebSocket / HTTP) Dependencies
+#   pip install -r deploy/requirements-vad.txt
+
+onnxruntime>=1.19.0
+kaldi-native-fbank>=1.20.0
+numpy>=1.26.0
+soundfile>=0.12.1
+huggingface-hub>=0.28.0

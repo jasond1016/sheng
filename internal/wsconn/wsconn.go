@@ -1,4 +1,4 @@
-package asr
+package wsconn
 
 import (
 	"bufio"
@@ -20,18 +20,22 @@ import (
 )
 
 const (
-	wsOpContinuation = 0x0
-	wsOpText         = 0x1
-	wsOpBinary       = 0x2
-	wsOpClose        = 0x8
-	wsOpPing         = 0x9
-	wsOpPong         = 0xa
+	OpContinuation byte = 0x0
+	OpText         byte = 0x1
+	OpBinary       byte = 0x2
+	OpClose        byte = 0x8
+	OpPing         byte = 0x9
+	OpPong         byte = 0xa
 
 	wsMaxPayload = 4 << 20 // 4 MiB guard
 	wsGUID       = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 )
 
-type wsConn struct {
+// ErrClosed is returned when writing to an already closed WebSocket connection.
+var ErrClosed = errors.New("websocket connection closed")
+
+// Conn is a minimal pure-Go RFC 6455 WebSocket client connection.
+type Conn struct {
 	raw net.Conn
 	br  *bufio.Reader
 
@@ -40,7 +44,8 @@ type wsConn struct {
 	closeSent bool
 }
 
-func dialWS(ctx context.Context, rawURL string, headers http.Header) (*wsConn, error) {
+// Dial connects to an HTTP/HTTPS/WS/WSS URL and completes the RFC 6455 upgrade handshake.
+func Dial(ctx context.Context, rawURL string, headers http.Header) (*Conn, error) {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil {
 		return nil, fmt.Errorf("无效的 WebSocket 地址: %w", err)
@@ -83,7 +88,11 @@ func dialWS(ctx context.Context, rawURL string, headers http.Header) (*wsConn, e
 		return nil, fmt.Errorf("无法连接 WebSocket 服务: %w", err)
 	}
 
-	if err := conn.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+	deadline := time.Now().Add(10 * time.Second)
+	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
+		deadline = ctxDeadline
+	}
+	if err := conn.SetDeadline(deadline); err != nil {
 		_ = conn.Close()
 		return nil, err
 	}
@@ -152,43 +161,49 @@ func dialWS(ctx context.Context, rawURL string, headers http.Header) (*wsConn, e
 		_ = conn.Close()
 		return nil, errors.New("WebSocket 握手失败：响应缺少 Upgrade: websocket")
 	}
-	if resp.Header.Get("Sec-WebSocket-Accept") != computeWSAccept(secKey) {
+	if resp.Header.Get("Sec-WebSocket-Accept") != ComputeAcceptKey(secKey) {
 		_ = conn.Close()
 		return nil, errors.New("WebSocket 握手失败：Sec-WebSocket-Accept 校验不通过")
 	}
 
 	_ = conn.SetDeadline(time.Time{})
-	return &wsConn{raw: conn, br: br}, nil
+	return &Conn{raw: conn, br: br}, nil
 }
 
-func computeWSAccept(secKey string) string {
+// ComputeAcceptKey computes the RFC 6455 Sec-WebSocket-Accept response header value.
+func ComputeAcceptKey(secKey string) string {
 	h := sha1.Sum([]byte(secKey + wsGUID))
 	return base64.StdEncoding.EncodeToString(h[:])
 }
 
-func (c *wsConn) WriteText(data []byte) error {
-	return c.writeFrame(wsOpText, data)
+// WriteText sends a UTF-8 text WebSocket frame.
+func (c *Conn) WriteText(data []byte) error {
+	return c.writeFrame(OpText, data)
 }
 
-func (c *wsConn) WriteBinary(data []byte) error {
-	return c.writeFrame(wsOpBinary, data)
+// WriteBinary sends a binary WebSocket frame.
+func (c *Conn) WriteBinary(data []byte) error {
+	return c.writeFrame(OpBinary, data)
 }
 
-func (c *wsConn) WritePing(data []byte) error {
+// WritePing sends a WebSocket ping control frame (truncated to 125 bytes per RFC 6455).
+func (c *Conn) WritePing(data []byte) error {
 	if len(data) > 125 {
 		data = data[:125]
 	}
-	return c.writeFrame(wsOpPing, data)
+	return c.writeFrame(OpPing, data)
 }
 
-func (c *wsConn) WritePong(data []byte) error {
+// WritePong sends a WebSocket pong control frame (truncated to 125 bytes per RFC 6455).
+func (c *Conn) WritePong(data []byte) error {
 	if len(data) > 125 {
 		data = data[:125]
 	}
-	return c.writeFrame(wsOpPong, data)
+	return c.writeFrame(OpPong, data)
 }
 
-func (c *wsConn) WriteClose(code uint16, reason string) error {
+// WriteClose sends an RFC 6455 close frame once.
+func (c *Conn) WriteClose(code uint16, reason string) error {
 	c.wmu.Lock()
 	if c.closed || c.closeSent {
 		c.wmu.Unlock()
@@ -203,15 +218,15 @@ func (c *wsConn) WriteClose(code uint16, reason string) error {
 	payload := make([]byte, 2+len(reason))
 	binary.BigEndian.PutUint16(payload[:2], code)
 	copy(payload[2:], reason)
-	return c.writeFrame(wsOpClose, payload)
+	return c.writeFrame(OpClose, payload)
 }
 
-func (c *wsConn) writeFrame(opcode byte, payload []byte) error {
+func (c *Conn) writeFrame(opcode byte, payload []byte) error {
 	c.wmu.Lock()
 	defer c.wmu.Unlock()
 
 	if c.closed {
-		return ErrStreamClosed
+		return ErrClosed
 	}
 
 	var hdr [14]byte
@@ -256,7 +271,8 @@ func (c *wsConn) writeFrame(opcode byte, payload []byte) error {
 	return nil
 }
 
-func (c *wsConn) ReadMessage(ctx context.Context) (byte, []byte, error) {
+// ReadMessage reads the next complete text or binary WebSocket message, handling control frames.
+func (c *Conn) ReadMessage(ctx context.Context) (byte, []byte, error) {
 	stop := context.AfterFunc(ctx, func() {
 		_ = c.raw.SetReadDeadline(time.Now())
 	})
@@ -323,21 +339,21 @@ func (c *wsConn) ReadMessage(ctx context.Context) (byte, []byte, error) {
 		}
 
 		switch op {
-		case wsOpClose:
+		case OpClose:
 			_ = c.WriteClose(1000, "")
-			return wsOpClose, nil, io.EOF
-		case wsOpPing:
+			return OpClose, nil, io.EOF
+		case OpPing:
 			_ = c.WritePong(payload)
 			continue
-		case wsOpPong:
+		case OpPong:
 			continue
-		case wsOpText, wsOpBinary:
+		case OpText, OpBinary:
 			msgOp = op
 			buffer = payload
 			if fin {
 				return msgOp, buffer, nil
 			}
-		case wsOpContinuation:
+		case OpContinuation:
 			if msgOp == 0 {
 				return 0, nil, errors.New("WebSocket 协议错误：意外的分片延续帧")
 			}
@@ -354,7 +370,8 @@ func (c *wsConn) ReadMessage(ctx context.Context) (byte, []byte, error) {
 	}
 }
 
-func (c *wsConn) Close() error {
+// Close closes the underlying network connection idempotently.
+func (c *Conn) Close() error {
 	c.wmu.Lock()
 	if c.closed {
 		c.wmu.Unlock()

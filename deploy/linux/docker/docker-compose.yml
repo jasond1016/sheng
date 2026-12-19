@@ -63,6 +63,12 @@ services:
       - "cuda:0"
       - "--hub"
       - "${SENSEVOICE_HUB:-ms}"
+      - "--vad"
+      - "${VAD_MODE:-auto}"
+      - "--vad-model"
+      - "${VAD_MODEL:-Mazino0/fire-red-streaming-vad-onnx}"
+      - "--vad-threshold"
+      - "${VAD_THRESHOLD:-0.40}"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:50000/health || exit 1"]
       interval: 30s
@@ -112,8 +118,66 @@ services:
       - "${QWEN3_MAX_MODEL_LEN:-8192}"
       - "--max-new-tokens"
       - "${QWEN3_MAX_NEW_TOKENS:-256}"
+      - "--vad"
+      - "${VAD_MODE:-auto}"
+      - "--vad-model"
+      - "${VAD_MODEL:-Mazino0/fire-red-streaming-vad-onnx}"
+      - "--vad-threshold"
+      - "${VAD_THRESHOLD:-0.40}"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 180s
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["${GPU_DEVICE:-0}"]
+              capabilities: [gpu]
+
+  cohere-asr:
+    profiles: ["cohere"]
+    build:
+      context: ../..
+      dockerfile: linux/docker/Dockerfile.cohere-asr
+      args:
+        BASE_IMAGE: ${COHERE_BASE_IMAGE:-pytorch/pytorch:2.6.0-cuda12.4-cudnn9-runtime}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-}
+    image: live-transcribe/cohere-asr:local
+    container_name: live-transcribe-cohere-asr
+    restart: unless-stopped
+    ports:
+      - "${COHERE_PORT:-8001}:8001"
+    environment:
+      - "HF_ENDPOINT=${HF_ENDPOINT:-https://huggingface.co}"
+      - "HF_HUB_ENABLE_HF_TRANSFER=0"
+    volumes:
+      - "${MODELS_DIR:-/srv/live-transcribe/models}:/models:ro"
+      - "${CACHE_DIR:-/srv/live-transcribe/cache}/huggingface:/root/.cache/huggingface"
+    command:
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8001"
+      - "--model"
+      - "${COHERE_MODEL:-CohereLabs/cohere-transcribe-2.0}"
+      - "--device"
+      - "cuda:0"
+      - "--dtype"
+      - "${COHERE_DTYPE:-bfloat16}"
+      - "--transcript-mode"
+      - "${COHERE_TRANSCRIPT_MODE:-clean}"
+      - "--vad"
+      - "${VAD_MODE:-auto}"
+      - "--vad-model"
+      - "${VAD_MODEL:-Mazino0/fire-red-streaming-vad-onnx}"
+      - "--vad-threshold"
+      - "${VAD_THRESHOLD:-0.40}"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8001/health || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 5

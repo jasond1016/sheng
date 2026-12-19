@@ -84,9 +84,10 @@ func (c *HTTPVADClient) Ping(ctx context.Context) error {
 	}
 	silentWAV := EncodeWAV16kMono(make([]byte, 6400)) // 200 ms silence
 	_, err := c.transcribeWAV(ctx, silentWAV, StreamOptions{
-		Speaker:  domain.SpeakerMe,
-		Language: c.cfg.Language,
-		Model:    c.cfg.Model,
+		Speaker:        domain.SpeakerMe,
+		Language:       c.cfg.Language,
+		Model:          c.cfg.Model,
+		TranscriptMode: c.cfg.TranscriptMode,
 	}, 0)
 	return err
 }
@@ -553,6 +554,16 @@ func (c *HTTPVADClient) transcribeWAV(ctx context.Context, wavBytes []byte, opts
 		_ = mw.WriteField("response_format", "json")
 		if lang != "" && lang != "auto" {
 			_ = mw.WriteField("language", lang)
+		}
+		transcriptMode := strings.ToLower(strings.TrimSpace(opts.TranscriptMode))
+		if transcriptMode == "" {
+			transcriptMode = strings.ToLower(strings.TrimSpace(c.cfg.TranscriptMode))
+		}
+		if transcriptMode == "" && c.cfg.Provider == domain.ASRProviderCohereASR {
+			transcriptMode = "clean"
+		}
+		if transcriptMode != "" {
+			_ = mw.WriteField("transcript_mode", transcriptMode)
 		}
 	}
 

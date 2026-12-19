@@ -92,6 +92,25 @@ func TestMemorySecretStoreAndASRPreset(t *testing.T) {
 		t.Fatalf("did not expect custom LAN endpoint to be treated as default")
 	}
 
+	cohereEP, cohereModel, cohereTr := domain.DefaultASRPreset(domain.ASRProviderCohereASR)
+	if cohereEP != "http://127.0.0.1:8001/v1/audio/transcriptions" || cohereModel != "CohereLabs/cohere-transcribe-2.0" || cohereTr != "auto" {
+		t.Fatalf("unexpected Cohere preset: %q %q %q", cohereEP, cohereModel, cohereTr)
+	}
+	if !domain.IsKnownDefaultASREndpoint(cohereEP) {
+		t.Fatalf("expected %q to be recognized as known default", cohereEP)
+	}
+	cfgCohere := domain.DefaultConfig()
+	cfgCohere.ASR.Provider = domain.ASRProviderCohereASR
+	cfgCohere.ASR.Endpoint = cohereEP
+	cfgCohere.ASR.Model = cohereModel
+	cfgCohere.Audio.VADMode = domain.VADModeFireRed
+	cfgCohere.Audio.FireRedThreshold = 0.55
+	cfgCohere.Audio.VADEndpoint = "  ws://127.0.0.1:50001/ws/vad  "
+	normCohere := cfgCohere.Normalize()
+	if normCohere.ASR.TranscriptMode != "clean" || normCohere.Audio.VADMode != domain.VADModeFireRed || normCohere.Audio.VADEndpoint != "ws://127.0.0.1:50001/ws/vad" {
+		t.Fatalf("unexpected normalized Cohere/VAD config: %+v", normCohere)
+	}
+
 	idxEP, idxModel := domain.DefaultTranslatePreset(domain.TranslateProviderIndexTranslate)
 	if idxEP != "http://127.0.0.1:8080/v1/chat/completions" || idxModel != "Index-Translate-2B" {
 		t.Fatalf("unexpected Index-Translate preset: %q %q", idxEP, idxModel)

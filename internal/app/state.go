@@ -161,31 +161,38 @@ type AppState struct {
 	InterimOtherTrans *ui.Signal[string]
 
 	// Settings dialog draft signals & connection probe
-	ASRProvider      *ui.Signal[string]
-	ASREndpoint      *ui.Signal[string]
-	ASRModel         *ui.Signal[string]
-	ASRLanguage      *ui.Signal[string]
-	ASRTransport     *ui.Signal[string]
-	ASRAPIKey        *ui.Signal[string]
-	ASRTesting       *ui.Signal[bool]
-	ASRTestResult    *ui.Signal[string]
-	ASRTestOK        *ui.Signal[bool]
-	TransProvider    *ui.Signal[string]
-	TransEndpoint    *ui.Signal[string]
-	TransModel       *ui.Signal[string]
-	TransTargetLang  *ui.Signal[string]
-	TransLivePreview *ui.Signal[bool]
-	TransAPIKey      *ui.Signal[string]
-	TransTesting     *ui.Signal[bool]
-	TransTestResult  *ui.Signal[string]
-	TransTestOK      *ui.Signal[bool]
-	AudioHighPass    *ui.Signal[bool]
-	AudioVADThresh   *ui.Signal[float64]
-	AudioMaxUtterSec *ui.Signal[float64]
-	GlobalHotkey     *ui.Signal[ui.KeyShortcut]
-	HotkeyStatus     *ui.Signal[string]
-	HotkeyOK         *ui.Signal[bool]
-	CloseToTray      *ui.Signal[bool]
+	ASRProvider        *ui.Signal[string]
+	ASREndpoint        *ui.Signal[string]
+	ASRModel           *ui.Signal[string]
+	ASRLanguage        *ui.Signal[string]
+	ASRTransport       *ui.Signal[string]
+	ASRTranscriptMode  *ui.Signal[string]
+	ASRAPIKey          *ui.Signal[string]
+	ASRTesting         *ui.Signal[bool]
+	ASRTestResult      *ui.Signal[string]
+	ASRTestOK          *ui.Signal[bool]
+	TransProvider      *ui.Signal[string]
+	TransEndpoint      *ui.Signal[string]
+	TransModel         *ui.Signal[string]
+	TransTargetLang    *ui.Signal[string]
+	TransLivePreview   *ui.Signal[bool]
+	TransAPIKey        *ui.Signal[string]
+	TransTesting       *ui.Signal[bool]
+	TransTestResult    *ui.Signal[string]
+	TransTestOK        *ui.Signal[bool]
+	AudioHighPass      *ui.Signal[bool]
+	AudioVADThresh     *ui.Signal[float64]
+	AudioVADMode       *ui.Signal[string]
+	AudioFireRedThresh *ui.Signal[float64]
+	AudioVADEndpoint   *ui.Signal[string]
+	VADTesting         *ui.Signal[bool]
+	VADTestResult      *ui.Signal[string]
+	VADTestOK          *ui.Signal[bool]
+	AudioMaxUtterSec   *ui.Signal[float64]
+	GlobalHotkey       *ui.Signal[ui.KeyShortcut]
+	HotkeyStatus       *ui.Signal[string]
+	HotkeyOK           *ui.Signal[bool]
+	CloseToTray        *ui.Signal[bool]
 
 	peakMu   sync.RWMutex
 	micPeaks []audio.Peak
@@ -249,31 +256,38 @@ func NewAppState(cfg domain.AppConfig) *AppState {
 		InterimMeTrans:    ui.NewSignal(""),
 		InterimOtherTrans: ui.NewSignal(""),
 
-		ASRProvider:      ui.NewSignal(string(cfg.ASR.Provider)),
-		ASREndpoint:      ui.NewSignal(cfg.ASR.Endpoint),
-		ASRModel:         ui.NewSignal(cfg.ASR.Model),
-		ASRLanguage:      ui.NewSignal(cfg.ASR.Language),
-		ASRTransport:     ui.NewSignal(cfg.ASR.Transport),
-		ASRAPIKey:        ui.NewSignal(""),
-		ASRTesting:       ui.NewSignal(false),
-		ASRTestResult:    ui.NewSignal(""),
-		ASRTestOK:        ui.NewSignal(false),
-		TransProvider:    ui.NewSignal(string(cfg.Translate.Provider)),
-		TransEndpoint:    ui.NewSignal(cfg.Translate.Endpoint),
-		TransModel:       ui.NewSignal(cfg.Translate.Model),
-		TransTargetLang:  ui.NewSignal(cfg.Translate.TargetLang),
-		TransLivePreview: ui.NewSignal(cfg.Translate.LivePreview),
-		TransAPIKey:      ui.NewSignal(""),
-		TransTesting:     ui.NewSignal(false),
-		TransTestResult:  ui.NewSignal(""),
-		TransTestOK:      ui.NewSignal(false),
-		AudioHighPass:    ui.NewSignal(cfg.Audio.HighPass),
-		AudioVADThresh:   ui.NewSignal(float64(cfg.Audio.VADThreshDB)),
-		AudioMaxUtterSec: ui.NewSignal(float64(cfg.ASR.MaxUtterMs) / 1000.0),
-		GlobalHotkey:     ui.NewSignal(initHotkey),
-		HotkeyStatus:     ui.NewSignal(initHotkeyStatus),
-		HotkeyOK:         ui.NewSignal(true),
-		CloseToTray:      ui.NewSignal(cfg.CloseToTray),
+		ASRProvider:        ui.NewSignal(string(cfg.ASR.Provider)),
+		ASREndpoint:        ui.NewSignal(cfg.ASR.Endpoint),
+		ASRModel:           ui.NewSignal(cfg.ASR.Model),
+		ASRLanguage:        ui.NewSignal(cfg.ASR.Language),
+		ASRTransport:       ui.NewSignal(cfg.ASR.Transport),
+		ASRTranscriptMode:  ui.NewSignal(cfg.ASR.TranscriptMode),
+		ASRAPIKey:          ui.NewSignal(""),
+		ASRTesting:         ui.NewSignal(false),
+		ASRTestResult:      ui.NewSignal(""),
+		ASRTestOK:          ui.NewSignal(false),
+		TransProvider:      ui.NewSignal(string(cfg.Translate.Provider)),
+		TransEndpoint:      ui.NewSignal(cfg.Translate.Endpoint),
+		TransModel:         ui.NewSignal(cfg.Translate.Model),
+		TransTargetLang:    ui.NewSignal(cfg.Translate.TargetLang),
+		TransLivePreview:   ui.NewSignal(cfg.Translate.LivePreview),
+		TransAPIKey:        ui.NewSignal(""),
+		TransTesting:       ui.NewSignal(false),
+		TransTestResult:    ui.NewSignal(""),
+		TransTestOK:        ui.NewSignal(false),
+		AudioHighPass:      ui.NewSignal(cfg.Audio.HighPass),
+		AudioVADThresh:     ui.NewSignal(float64(cfg.Audio.VADThreshDB)),
+		AudioVADMode:       ui.NewSignal(string(cfg.Audio.VADMode)),
+		AudioFireRedThresh: ui.NewSignal(float64(cfg.Audio.FireRedThreshold)),
+		AudioVADEndpoint:   ui.NewSignal(cfg.Audio.VADEndpoint),
+		VADTesting:         ui.NewSignal(false),
+		VADTestResult:      ui.NewSignal(""),
+		VADTestOK:          ui.NewSignal(false),
+		AudioMaxUtterSec:   ui.NewSignal(float64(cfg.ASR.MaxUtterMs) / 1000.0),
+		GlobalHotkey:       ui.NewSignal(initHotkey),
+		HotkeyStatus:       ui.NewSignal(initHotkeyStatus),
+		HotkeyOK:           ui.NewSignal(true),
+		CloseToTray:        ui.NewSignal(cfg.CloseToTray),
 	}
 	return st
 }

@@ -5,6 +5,9 @@
     [ValidateSet("bfloat16", "float16", "float32")]
     [string]$Dtype = "bfloat16",
     [string]$Model = "Qwen/Qwen3-ASR-1.7B",
+    [ValidateSet("auto", "firered", "none")]
+    [string]$VAD = "auto",
+    [string]$VADModel = "",
     [string]$PythonExe = ""
 )
 
@@ -44,15 +47,31 @@ if ($Model -eq "Qwen/Qwen3-ASR-1.7B") {
     }
 }
 
+if ([string]::IsNullOrWhiteSpace($VADModel)) {
+    $localVAD = Join-Path $DeployDir "models\FireRedVAD"
+    if (Test-Path $localVAD) {
+        $VADModel = $localVAD
+    }
+}
+
 Write-Host "[Live Transcribe Qwen3-ASR] 启动 Qwen3-ASR-1.7B 服务..." -ForegroundColor Green
 Write-Host "  Python: $PythonExe"
 Write-Host "  地址:   http://${ListenHost}:${Port}/v1/audio/transcriptions"
+Write-Host "  VAD WS: ws://${ListenHost}:${Port}/ws/vad (mode=$VAD)"
 Write-Host "  模型:   $Model (device=$Device, dtype=$Dtype)"
 Write-Host ""
 
-& $PythonExe $ServerScript `
-    --host $ListenHost `
-    --port $Port `
-    --model $Model `
-    --device $Device `
-    --dtype $Dtype
+$pyArgs = @(
+    $ServerScript,
+    "--host", $ListenHost,
+    "--port", "$Port",
+    "--model", $Model,
+    "--device", $Device,
+    "--dtype", $Dtype,
+    "--vad", $VAD
+)
+if (-not [string]::IsNullOrWhiteSpace($VADModel)) {
+    $pyArgs += @("--vad-model", $VADModel)
+}
+
+& $PythonExe @pyArgs

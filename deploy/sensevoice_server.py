@@ -35,6 +35,15 @@ import soundfile as sf
 import torch
 from funasr import AutoModel
 
+from firered_vad import (
+    DEFAULT_VAD_ONNX_REPO,
+    FireRedVADManager,
+    handle_vad_websocket,
+    is_websocket_upgrade,
+    maybe_create_vad,
+    smart_join_transcripts,
+)
+
 try:
     from funasr.utils.postprocess_utils import rich_transcription_postprocess
 except ImportError:  # pragma: no cover - fallback for older funasr versions
@@ -155,12 +164,21 @@ def parse_multipart(content_type: str, body: bytes) -> MultipartForm:
 
 
 class SenseVoiceEngine:
-    def __init__(self, model_id: str, device: str, hub: str, enable_vad: bool) -> None:
+    def __init__(
+        self,
+        model_id: str,
+        device: str,
+        hub: str,
+        enable_fsmn_vad: bool,
+        vad_manager: Optional[FireRedVADManager] = None,
+    ) -> None:
         if device == "auto":
             device = "cuda:0" if torch.cuda.is_available() else "cpu"
         self.model_id = model_id
         self.device = device
         self.hub = hub
+        self.enable_fsmn_vad = enable_fsmn_vad
+        self.vad_manager = vad_manager
         self._lock = threading.Lock()
 
         kwargs: dict[str, Any] = {
@@ -171,38 +189,76 @@ class SenseVoiceEngine:
         }
         if not os.path.isdir(model_id):
             kwargs["hub"] = hub
-        if enable_vad:
+        if enable_fsmn_vad:
             kwargs["vad_model"] = "fsmn-vad"
             kwargs["vad_kwargs"] = {"max_single_segment_time": 30000}
 
-        logger.info("Loading SenseVoice model=%s device=%s hub=%s vad=%s ...", model_id, device, hub, enable_vad)
+        logger.info(
+            "Loading SenseVoice model=%s device=%s hub=%s fsmn_vad=%s firered_vad=%s ...",
+            model_id,
+            device,
+            hub,
+            enable_fsmn_vad,
+            vad_manager.backend_name if vad_manager else "disabled",
+        )
         self.model = AutoModel(**kwargs)
         logger.info("SenseVoice model ready on %s", device)
+
+    def _generate_one(self, wav: np.ndarray, norm_lang: str) -> str:
+        res = self.model.generate(
+            input=wav,
+            cache={},
+            language=norm_lang,
+            use_itn=True,
+            batch_size_s=60,
+            disable_pbar=True,
+        )
+        if isinstance(res, list) and res:
+            first = res[0]
+            if isinstance(first, dict):
+                return str(first.get("text") or "")
+            return str(first)
+        return ""
 
     def infer_batch(self, audio_arrays: List[np.ndarray], lang: str) -> List[str]:
         norm_lang = normalize_lang(lang)
         outputs: List[str] = []
-        with self._lock:
-            for wav in audio_arrays:
-                if wav.size == 0:
+        for wav in audio_arrays:
+            if wav.size == 0 or float(np.max(np.abs(wav))) < 1e-6:
+                outputs.append("")
+                continue
+
+            if self.vad_manager is not None:
+                chunks = self.vad_manager.detect_and_extract(wav)
+                if not chunks:
                     outputs.append("")
                     continue
-                res = self.model.generate(
-                    input=wav,
-                    cache={},
-                    language=norm_lang,
-                    use_itn=True,
-                    batch_size_s=60,
-                    disable_pbar=True,
-                )
-                raw = ""
-                if isinstance(res, list) and res:
-                    first = res[0]
-                    if isinstance(first, dict):
-                        raw = str(first.get("text") or "")
-                    else:
-                        raw = str(first)
-                outputs.append(raw)
+            else:
+                chunks = [wav]
+
+            if len(chunks) == 1:
+                with self._lock:
+                    outputs.append(self._generate_one(chunks[0], norm_lang))
+                continue
+
+            raw_parts: List[str] = []
+            with self._lock:
+                for ch in chunks:
+                    raw_parts.append(self._generate_one(ch, norm_lang))
+
+            # Preserve leading SenseVoice control tags from first non-empty output while joining clean texts cleanly.
+            lead_tags = ""
+            clean_parts: List[str] = []
+            for raw in raw_parts:
+                if not lead_tags and raw:
+                    m = re.match(r"^(?:<\|[^|>]*\|>)+", raw.strip())
+                    if m:
+                        lead_tags = m.group(0)
+                clean = strip_tags(raw)
+                if clean:
+                    clean_parts.append(clean)
+            joined_clean = smart_join_transcripts(clean_parts)
+            outputs.append(f"{lead_tags}{joined_clean}" if joined_clean else "")
         return outputs
 
 
@@ -235,12 +291,20 @@ def make_handler(engine: SenseVoiceEngine) -> type[BaseHTTPRequestHandler]:
 
         def do_GET(self) -> None:  # noqa: N802
             path = urlparse(self.path).path.rstrip("/") or "/"
+            if path == "/ws/vad" and is_websocket_upgrade(self.headers):
+                handle_vad_websocket(self, getattr(engine, "vad_manager", None))
+                return
             if path == "/health":
+                vad_mgr = getattr(engine, "vad_manager", None)
                 self._send_json(HTTPStatus.OK, {
                     "status": "ok",
                     "model": engine.model_id,
                     "device": engine.device,
                     "hub": engine.hub,
+                    "vad": {
+                        "enabled": vad_mgr is not None or getattr(engine, "enable_fsmn_vad", False),
+                        "backend": getattr(vad_mgr, "backend_name", "fsmn-vad" if getattr(engine, "enable_fsmn_vad", False) else None),
+                    },
                 })
                 return
             self._send_json(HTTPStatus.NOT_FOUND, {"detail": f"not found: {path}"})
@@ -348,20 +412,45 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--model", default="iic/SenseVoiceSmall", help="ModelScope/HuggingFace model ID or local dir")
     parser.add_argument("--device", default="auto", help="Inference device: auto, cuda:0, cpu")
     parser.add_argument("--hub", default="ms", choices=["ms", "hf"], help="Model hub: ms (ModelScope) or hf (HuggingFace)")
-    parser.add_argument("--vad", action="store_true", help="Enable fsmn-vad inside server (optional; client already segments via VAD)")
+    parser.add_argument(
+        "--vad",
+        nargs="?",
+        const="fsmn",
+        default="auto",
+        choices=["auto", "firered", "fsmn", "none"],
+        help="VAD mode: auto (FireRedVAD if available), firered, fsmn (bare --vad), or none",
+    )
+    parser.add_argument("--vad-model", default=DEFAULT_VAD_ONNX_REPO, help="FireRedVAD HF repo or local model dir")
+    parser.add_argument("--vad-backend", default="auto", choices=["auto", "onnx", "torch"], help="FireRedVAD runtime backend")
+    parser.add_argument("--vad-threshold", type=float, default=0.40, help="FireRedVAD speech threshold (default: 0.40)")
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
+    enable_fsmn = args.vad == "fsmn"
+    vad_manager = None
+    if args.vad in ("auto", "firered"):
+        vad_manager = maybe_create_vad(
+            mode=args.vad,
+            model_spec=args.vad_model,
+            backend=args.vad_backend,
+            threshold=args.vad_threshold,
+        )
     engine = SenseVoiceEngine(
         model_id=args.model,
         device=args.device,
         hub=args.hub,
-        enable_vad=args.vad,
+        enable_fsmn_vad=enable_fsmn,
+        vad_manager=vad_manager,
     )
     server = ThreadingHTTPServer((args.host, args.port), make_handler(engine))
-    logger.info("Listening on http://%s:%d (endpoints: /health, /api/v1/asr, /v1/audio/transcriptions)", args.host, args.port)
+    logger.info(
+        "Listening on http://%s:%d (endpoints: /health, /ws/vad, /api/v1/asr, /v1/audio/transcriptions | vad=%s)",
+        args.host,
+        args.port,
+        vad_manager.backend_name if vad_manager else ("fsmn-vad" if enable_fsmn else "disabled"),
+    )
 
     def _shutdown(_signum: int, _frame: Any) -> None:
         threading.Thread(target=server.shutdown, daemon=True).start()

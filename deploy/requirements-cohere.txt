@@ -1,0 +1,14 @@
+# Cohere Transcribe 2 (2B / Nano 450M) + FireRedVAD Server Dependencies
+# Install PyTorch with CUDA first:
+#   pip install torch --index-url https://download.pytorch.org/whl/cu128
+#   (older drivers may use cu126 or cu124; transformers>=5.27 requires torch>=2.6)
+# Then install these requirements:
+#   pip install -r deploy/requirements-cohere.txt
+
+transformers>=5.27.0
+accelerate>=1.1.0
+soundfile>=0.12.1
+numpy>=1.26.0
+huggingface-hub>=0.28.0
+onnxruntime>=1.19.0
+kaldi-native-fbank>=1.20.0

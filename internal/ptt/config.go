@@ -184,7 +184,7 @@ func normalizeTargetLang(raw, fallback string) string {
 
 func normalizeASRConfig(cfg, def domain.ASRConfig) domain.ASRConfig {
 	switch cfg.Provider {
-	case domain.ASRProviderSenseVoice, domain.ASRProviderQwen3ASR, domain.ASRProviderOpenAIHTTP, domain.ASRProviderCustomWS, domain.ASRProviderMock:
+	case domain.ASRProviderSenseVoice, domain.ASRProviderQwen3ASR, domain.ASRProviderCohereASR, domain.ASRProviderOpenAIHTTP, domain.ASRProviderCustomWS, domain.ASRProviderMock:
 	default:
 		cfg.Provider = def.Provider
 	}
@@ -202,6 +202,7 @@ func normalizeASRConfig(cfg, def domain.ASRConfig) domain.ASRConfig {
 	default:
 		cfg.Transport = def.Transport
 	}
+	cfg.TranscriptMode = domain.NormalizeTranscriptMode(cfg.Provider, cfg.TranscriptMode)
 	if cfg.ChunkMs <= 0 {
 		cfg.ChunkMs = def.ChunkMs
 	}

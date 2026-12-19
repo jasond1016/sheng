@@ -1,0 +1,28 @@
+ARG BASE_IMAGE=pytorch/pytorch:2.6.0-cuda12.4-cudnn9-runtime
+FROM ${BASE_IMAGE}
+
+ARG PIP_INDEX_URL=""
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libsndfile1 \
+    ffmpeg \
+    curl \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements-cohere.txt /tmp/requirements-cohere.txt
+RUN if [ -n "${PIP_INDEX_URL}" ]; then \
+        pip install --no-cache-dir -i "${PIP_INDEX_URL}" -r /tmp/requirements-cohere.txt; \
+    else \
+        pip install --no-cache-dir -r /tmp/requirements-cohere.txt; \
+    fi \
+    && rm -f /tmp/requirements-cohere.txt
+
+WORKDIR /app
+COPY firered_vad.py /app/firered_vad.py
+COPY cohere_asr_server.py /app/cohere_asr_server.py
+
+EXPOSE 8001
+ENTRYPOINT ["python", "/app/cohere_asr_server.py"]

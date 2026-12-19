@@ -320,9 +320,9 @@ func main() {
 				var msg string
 				ok := false
 				if draftCfg.ASR.Provider == "" || draftCfg.ASR.Provider == domain.ASRProviderMock {
-					msg = "请选择 SenseVoice / Qwen3-ASR HTTP 服务"
+					msg = "请选择 SenseVoice / Qwen3-ASR / Cohere Transcribe 2 HTTP 服务"
 				} else if asr.ResolveTransport(draftCfg.ASR) == "ws" {
-					msg = "落字 (Sheng Key) 仅支持 HTTP 识别接口（SenseVoice / Qwen3-ASR）"
+					msg = "落字 (Sheng Key) 仅支持 HTTP 识别接口（SenseVoice / Qwen3-ASR / Cohere Transcribe 2）"
 				} else {
 					eng, err := asr.NewEngine(draftCfg.ASR, draftASRKey)
 					if err != nil {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"sheng/internal/domain"
+	"sheng/internal/wsconn"
 )
 
 type testWSFrame struct {
@@ -113,7 +114,7 @@ func startMockWSServer(t *testing.T, requireToken string, onStream func(conn io.
 		resp := "HTTP/1.1 101 Switching Protocols\r\n" +
 			"Upgrade: websocket\r\n" +
 			"Connection: Upgrade\r\n" +
-			"Sec-WebSocket-Accept: " + computeWSAccept(key) + "\r\n\r\n"
+			"Sec-WebSocket-Accept: " + wsconn.ComputeAcceptKey(key) + "\r\n\r\n"
 		if _, err := io.WriteString(conn, resp); err != nil {
 			_ = conn.Close()
 			return
@@ -140,17 +141,17 @@ func TestWSClientPingAndStreaming(t *testing.T) {
 		defer conn.Close()
 		// Read start config frame or immediate close (for Ping)
 		f, err := readClientWSFrame(br)
-		if err != nil || f.opcode == wsOpClose {
+		if err != nil || f.opcode == wsconn.OpClose {
 			return
 		}
-		if f.opcode == wsOpText && strings.Contains(string(f.payload), `"type":"start"`) {
+		if f.opcode == wsconn.OpText && strings.Contains(string(f.payload), `"type":"start"`) {
 			mu.Lock()
 			sawStart = true
 			mu.Unlock()
 		}
 
 		// Send server ping -> expect client pong
-		_ = writeServerWSFrame(conn, wsOpPing, []byte("hb"))
+		_ = writeServerWSFrame(conn, wsconn.OpPing, []byte("hb"))
 
 		sentEvents := false
 		for {
@@ -159,24 +160,24 @@ func TestWSClientPingAndStreaming(t *testing.T) {
 				return
 			}
 			switch f.opcode {
-			case wsOpPong:
+			case wsconn.OpPong:
 				if string(f.payload) == "hb" {
 					mu.Lock()
 					sawPong = true
 					mu.Unlock()
 					pongOnce.Do(func() { close(pongCh) })
 				}
-			case wsOpBinary:
+			case wsconn.OpBinary:
 				mu.Lock()
 				binaryBytes += len(f.payload)
 				mu.Unlock()
 				if !sentEvents {
 					sentEvents = true
-					_ = writeServerWSFrame(conn, wsOpText, []byte(`{"type":"conversation.item.input_audio_transcription.delta","delta":"Hello "}`))
-					_ = writeServerWSFrame(conn, wsOpText, []byte(`{"type":"conversation.item.input_audio_transcription.delta","delta":"team"}`))
-					_ = writeServerWSFrame(conn, wsOpText, []byte(`{"mode":"2pass-offline","text":"<|en|><|HAPPY|><|Speech|>Hello team!"}`))
+					_ = writeServerWSFrame(conn, wsconn.OpText, []byte(`{"type":"conversation.item.input_audio_transcription.delta","delta":"Hello "}`))
+					_ = writeServerWSFrame(conn, wsconn.OpText, []byte(`{"type":"conversation.item.input_audio_transcription.delta","delta":"team"}`))
+					_ = writeServerWSFrame(conn, wsconn.OpText, []byte(`{"mode":"2pass-offline","text":"<|en|><|HAPPY|><|Speech|>Hello team!"}`))
 				}
-			case wsOpClose:
+			case wsconn.OpClose:
 				return
 			}
 		}

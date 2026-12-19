@@ -431,6 +431,91 @@ func TestHTTPVADClientTranscribeWAVAndPCM16(t *testing.T) {
 		}
 	})
 
+	t.Run("cohere transcribe 2 multipart transcript_mode and stream/oneshot", func(t *testing.T) {
+		var (
+			mu       sync.Mutex
+			gotModes []string
+		)
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if err := r.ParseMultipartForm(4 << 20); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			file, _, err := r.FormFile("file")
+			if err != nil {
+				http.Error(w, "missing file", http.StatusBadRequest)
+				return
+			}
+			_ = file.Close()
+			if r.FormValue("model") != "CohereLabs/cohere-transcribe-2.0" {
+				http.Error(w, "bad model", http.StatusBadRequest)
+				return
+			}
+			mode := r.FormValue("transcript_mode")
+			mu.Lock()
+			gotModes = append(gotModes, mode)
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"text":"<|ja|>本日はよろしくお願いします。","language":"Japanese"}`))
+		}))
+		defer srv.Close()
+
+		cfg := domain.ASRConfig{
+			Provider:       domain.ASRProviderCohereASR,
+			Endpoint:       srv.URL + "/v1/audio/transcriptions",
+			Model:          "CohereLabs/cohere-transcribe-2.0",
+			Language:       "auto",
+			TranscriptMode: "clean",
+			Transport:      "auto",
+		}
+		eng, err := NewEngine(cfg, "")
+		if err != nil {
+			t.Fatalf("NewEngine cohere: %v", err)
+		}
+		if err := eng.Ping(context.Background()); err != nil {
+			t.Fatalf("Ping cohere: %v", err)
+		}
+
+		// Streaming OpenStream
+		stream, err := eng.OpenStream(context.Background(), StreamOptions{
+			Speaker:        domain.SpeakerOther,
+			TranscriptMode: "clean",
+		})
+		if err != nil {
+			t.Fatalf("OpenStream cohere: %v", err)
+		}
+		chunk := make([]byte, 3200)
+		_ = stream.SendPCM16(context.Background(), chunk, 0, true)
+		_ = stream.SendPCM16(context.Background(), chunk, 100*time.Millisecond, true)
+		_ = stream.SendPCM16(context.Background(), chunk, 200*time.Millisecond, true)
+		if err := stream.Close(); err != nil {
+			t.Fatalf("Close cohere stream: %v", err)
+		}
+		ev := <-stream.Events()
+		if ev.Text != "本日はよろしくお願いします。" || ev.Language != "ja" || !ev.IsFinal {
+			t.Fatalf("unexpected Cohere stream event: %+v", ev)
+		}
+
+		// One-shot TranscribePCM16 (overriding verbatim)
+		client := eng.(*HTTPVADClient)
+		res, err := client.TranscribePCM16(context.Background(), chunk, StreamOptions{
+			Speaker:        domain.SpeakerMe,
+			TranscriptMode: "verbatim",
+		})
+		if err != nil {
+			t.Fatalf("TranscribePCM16 cohere: %v", err)
+		}
+		if res.Text != "本日はよろしくお願いします。" || res.Language != "ja" {
+			t.Fatalf("unexpected Cohere TranscribePCM16 result: %+v", res)
+		}
+
+		mu.Lock()
+		defer mu.Unlock()
+		if len(gotModes) != 3 || gotModes[0] != "clean" || gotModes[1] != "clean" || gotModes[2] != "verbatim" {
+			t.Fatalf("unexpected transcript_mode sequence: %v", gotModes)
+		}
+	})
+
 	t.Run("edge and error cases", func(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.URL.Path {

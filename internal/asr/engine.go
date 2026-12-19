@@ -21,9 +21,10 @@ type Event struct {
 
 // StreamOptions configures a single speaker's ASR recognition stream.
 type StreamOptions struct {
-	Speaker  domain.Speaker
-	Language string
-	Model    string
+	Speaker        domain.Speaker
+	Language       string
+	Model          string
+	TranscriptMode string
 }
 
 // Stream consumes 16 kHz mono PCM16 frames and emits recognition events.

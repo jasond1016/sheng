@@ -12,6 +12,7 @@ fi
 TRANSLATE_PORT="${TRANSLATE_PORT:-8080}"
 SENSEVOICE_PORT="${SENSEVOICE_PORT:-50000}"
 QWEN3_PORT="${QWEN3_PORT:-8000}"
+COHERE_PORT="${COHERE_PORT:-8001}"
 
 echo "=== GPU Status ==="
 if command -v nvidia-smi >/dev/null 2>&1; then
@@ -26,7 +27,8 @@ if command -v systemctl >/dev/null 2>&1; then
     for unit in \
         live-transcribe-translate.service \
         live-transcribe-sensevoice.service \
-        live-transcribe-qwen3-asr.service
+        live-transcribe-qwen3-asr.service \
+        live-transcribe-cohere-asr.service
     do
         state="$(systemctl is-active "${unit}" 2>/dev/null || true)"
         printf "  %-38s %s\n" "${unit}" "${state:-inactive}"
@@ -55,3 +57,4 @@ probe() {
 probe "translate" "http://127.0.0.1:${TRANSLATE_PORT}/health"
 probe "sensevoice" "http://127.0.0.1:${SENSEVOICE_PORT}/health"
 probe "qwen3-asr" "http://127.0.0.1:${QWEN3_PORT}/health"
+probe "cohere-asr" "http://127.0.0.1:${COHERE_PORT}/health"

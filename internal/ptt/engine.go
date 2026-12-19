@@ -70,13 +70,13 @@ type TextInjector interface {
 // DefaultRecognizerFactory builds an HTTPVADClient for HTTP-based ASR providers.
 func DefaultRecognizerFactory(cfg domain.ASRConfig, apiKey string) (Recognizer, error) {
 	if cfg.Provider == "" || cfg.Provider == domain.ASRProviderMock {
-		return nil, errors.New("未配置 HTTP 语音识别服务，请先在落字设置中选择 SenseVoice / Qwen3-ASR")
+		return nil, errors.New("未配置 HTTP 语音识别服务，请先在落字设置中选择 SenseVoice / Qwen3-ASR / Cohere Transcribe 2")
 	}
 	if strings.TrimSpace(cfg.Endpoint) == "" {
 		return nil, errors.New("请先填写 ASR 服务地址")
 	}
 	if asr.ResolveTransport(cfg) == "ws" {
-		return nil, errors.New("落字 (Sheng Key) 整段听写需要 HTTP 识别接口（SenseVoice /api/v1/asr 或 Qwen3-ASR /v1/audio/transcriptions）")
+		return nil, errors.New("落字 (Sheng Key) 整段听写需要 HTTP 识别接口（SenseVoice /api/v1/asr、Qwen3-ASR 或 Cohere Transcribe 2 /v1/audio/transcriptions）")
 	}
 	eng, err := asr.NewEngine(cfg, apiKey)
 	if err != nil {
@@ -138,8 +138,8 @@ type Engine struct {
 	onStateChange        func(Snapshot)
 	onCancelActiveChange func(bool)
 
-	capMu  sync.Mutex
-	emitMu sync.Mutex
+	capMu          sync.Mutex
+	emitMu         sync.Mutex
 	lastEmittedSeq uint64
 
 	mu            sync.Mutex
@@ -615,9 +615,10 @@ func (e *Engine) runPipeline(
 	}
 
 	parsed, err := rec.TranscribePCM16(ctx, pcm, asr.StreamOptions{
-		Speaker:  domain.SpeakerMe,
-		Language: cfg.ASR.Language,
-		Model:    cfg.ASR.Model,
+		Speaker:        domain.SpeakerMe,
+		Language:       cfg.ASR.Language,
+		Model:          cfg.ASR.Model,
+		TranscriptMode: cfg.ASR.TranscriptMode,
 	})
 	if !e.isCurrentGen(myGen) {
 		return

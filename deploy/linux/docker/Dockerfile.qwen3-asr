@@ -16,19 +16,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN PY_BIN="$(command -v python3)" && \
     if command -v uv >/dev/null 2>&1; then \
         if [ -n "${PIP_INDEX_URL}" ]; then \
-            uv pip install --python "${PY_BIN}" --no-cache --index-url "${PIP_INDEX_URL}" "qwen-asr==0.0.6" "vllm[audio]==0.14.0"; \
+            uv pip install --python "${PY_BIN}" --no-cache --index-url "${PIP_INDEX_URL}" "qwen-asr==0.0.6" "vllm[audio]==0.14.0" "onnxruntime>=1.19.0" "kaldi-native-fbank>=1.20.0" "huggingface-hub>=0.28.0"; \
         else \
-            uv pip install --python "${PY_BIN}" --no-cache "qwen-asr==0.0.6" "vllm[audio]==0.14.0"; \
+            uv pip install --python "${PY_BIN}" --no-cache "qwen-asr==0.0.6" "vllm[audio]==0.14.0" "onnxruntime>=1.19.0" "kaldi-native-fbank>=1.20.0" "huggingface-hub>=0.28.0"; \
         fi; \
     else \
         if [ -n "${PIP_INDEX_URL}" ]; then \
-            "${PY_BIN}" -m pip install --no-cache-dir -i "${PIP_INDEX_URL}" "qwen-asr==0.0.6" "vllm[audio]==0.14.0"; \
+            "${PY_BIN}" -m pip install --no-cache-dir -i "${PIP_INDEX_URL}" "qwen-asr==0.0.6" "vllm[audio]==0.14.0" "onnxruntime>=1.19.0" "kaldi-native-fbank>=1.20.0" "huggingface-hub>=0.28.0"; \
         else \
-            "${PY_BIN}" -m pip install --no-cache-dir "qwen-asr==0.0.6" "vllm[audio]==0.14.0"; \
+            "${PY_BIN}" -m pip install --no-cache-dir "qwen-asr==0.0.6" "vllm[audio]==0.14.0" "onnxruntime>=1.19.0" "kaldi-native-fbank>=1.20.0" "huggingface-hub>=0.28.0"; \
         fi; \
     fi
 
 WORKDIR /app
+COPY firered_vad.py /app/firered_vad.py
 COPY qwen3_asr_server.py /app/qwen3_asr_server.py
 
 EXPOSE 8000

@@ -19,6 +19,7 @@ import (
 	"sheng/internal/export"
 	"sheng/internal/storage"
 	"sheng/internal/translate"
+	"sheng/internal/vad"
 )
 
 type pcmChunk struct {
@@ -30,6 +31,7 @@ type pcmChunk struct {
 type channelPipe struct {
 	speaker domain.Speaker
 	stream  asr.Stream
+	vad     *vad.Stream
 	ch      chan pcmChunk
 }
 
@@ -467,9 +469,10 @@ func (c *Controller) StartRecording() {
 
 	openPipe := func(spk domain.Speaker) (*channelPipe, error) {
 		stream, err := eng.OpenStream(runCtx, asr.StreamOptions{
-			Speaker:  spk,
-			Language: cfg.ASR.Language,
-			Model:    cfg.ASR.Model,
+			Speaker:        spk,
+			Language:       cfg.ASR.Language,
+			Model:          cfg.ASR.Model,
+			TranscriptMode: cfg.ASR.TranscriptMode,
 		})
 		if err != nil {
 			return nil, err
@@ -495,6 +498,31 @@ func (c *Controller) StartRecording() {
 			c.cleanupRun(run)
 			c.failStart("语音识别流初始化失败: " + err.Error())
 			return
+		}
+	}
+
+	var vadWarn string
+	if cfg.Audio.VADMode == domain.VADModeFireRed && cfg.ASR.Provider != domain.ASRProviderMock {
+		vadEP, vadErr := vad.ResolveFireRedEndpoint(cfg.Audio.VADEndpoint, cfg.ASR.Endpoint)
+		if vadErr != nil {
+			vadWarn = "FireRedVAD 暂不可用，已自动回退为内置能量检测: " + vadErr.Error()
+		} else {
+			for _, p := range run.pipes {
+				vs, vsErr := vad.OpenStream(runCtx, vad.Options{
+					Endpoint:     vadEP,
+					APIKey:       apiKey,
+					Threshold:    cfg.Audio.FireRedThreshold,
+					MinSpeechMs:  160,
+					MinSilenceMs: 300,
+				})
+				if vsErr != nil {
+					if vadWarn == "" {
+						vadWarn = "FireRedVAD 暂不可用，已自动回退为内置能量检测: " + vsErr.Error()
+					}
+					continue
+				}
+				p.vad = vs
+			}
 		}
 	}
 
@@ -541,7 +569,11 @@ func (c *Controller) StartRecording() {
 		go func() {
 			defer run.senderWG.Done()
 			for chunk := range pipe.ch {
-				if err := pipe.stream.SendPCM16(runCtx, chunk.pcm, chunk.pos, chunk.speaking); err != nil {
+				speaking := chunk.speaking
+				if pipe.vad != nil {
+					speaking, _, _ = pipe.vad.Process(runCtx, chunk.pcm, chunk.speaking)
+				}
+				if err := pipe.stream.SendPCM16(runCtx, chunk.pcm, chunk.pos, speaking); err != nil {
 					if runCtx.Err() != nil {
 						return
 					}
@@ -578,11 +610,17 @@ func (c *Controller) StartRecording() {
 	for _, w := range res.Warnings {
 		c.Toast(w)
 	}
+	if vadWarn != "" {
+		c.Toast(vadWarn)
+	}
 }
 
 func (c *Controller) dropUnusedPipe(run *activeRun, spk domain.Speaker) {
 	if p, ok := run.pipes[spk]; ok {
 		close(p.ch)
+		if p.vad != nil {
+			_ = p.vad.Close()
+		}
 		_ = p.stream.Close()
 		delete(run.pipes, spk)
 	}
@@ -592,6 +630,9 @@ func (c *Controller) cleanupRun(run *activeRun) {
 	run.cancel()
 	for _, p := range run.pipes {
 		close(p.ch)
+		if p.vad != nil {
+			_ = p.vad.Close()
+		}
 		_ = p.stream.Close()
 	}
 }
@@ -833,6 +874,9 @@ func (c *Controller) StopRecording() {
 	}
 	run.senderWG.Wait()
 	for _, p := range run.pipes {
+		if p.vad != nil {
+			_ = p.vad.Close()
+		}
 		_ = p.stream.Close()
 	}
 	run.readerWG.Wait()
@@ -1467,6 +1511,9 @@ func (c *Controller) ApplyASRProviderPreset(provider string) {
 	ep, model, tr := domain.DefaultASRPreset(p)
 	c.State.ASRModel.Set(model)
 	c.State.ASRTransport.Set(tr)
+	if p == domain.ASRProviderCohereASR && strings.TrimSpace(c.State.ASRTranscriptMode.Peek()) == "" {
+		c.State.ASRTranscriptMode.Set("clean")
+	}
 	if domain.IsKnownDefaultASREndpoint(c.State.ASREndpoint.Peek()) {
 		c.State.ASREndpoint.Set(ep)
 	}
@@ -1481,11 +1528,12 @@ func (c *Controller) TestASRConnection() {
 	}
 
 	draftCfg := domain.ASRConfig{
-		Provider:  domain.ASRProvider(c.State.ASRProvider.Peek()),
-		Endpoint:  strings.TrimSpace(c.State.ASREndpoint.Peek()),
-		Model:     strings.TrimSpace(c.State.ASRModel.Peek()),
-		Language:  c.State.ASRLanguage.Peek(),
-		Transport: c.State.ASRTransport.Peek(),
+		Provider:       domain.ASRProvider(c.State.ASRProvider.Peek()),
+		Endpoint:       strings.TrimSpace(c.State.ASREndpoint.Peek()),
+		Model:          strings.TrimSpace(c.State.ASRModel.Peek()),
+		Language:       c.State.ASRLanguage.Peek(),
+		Transport:      c.State.ASRTransport.Peek(),
+		TranscriptMode: c.State.ASRTranscriptMode.Peek(),
 	}
 	apiKey := c.State.ASRAPIKey.Peek()
 
@@ -1512,6 +1560,52 @@ func (c *Controller) TestASRConnection() {
 			}
 			c.State.ASRTestOK.Set(true)
 			c.State.ASRTestResult.Set(fmt.Sprintf("✓ 连接成功 (%d ms)", elapsedMs))
+		})
+	}()
+}
+
+// TestVADConnection probes the draft FireRedVAD WebSocket endpoint off the UI thread.
+func (c *Controller) TestVADConnection() {
+	if c.State.VADTesting.Peek() {
+		return
+	}
+
+	vadEP, err := vad.ResolveFireRedEndpoint(c.State.AudioVADEndpoint.Peek(), c.State.ASREndpoint.Peek())
+	if err != nil {
+		c.State.VADTestOK.Set(false)
+		c.State.VADTestResult.Set("✗ " + err.Error())
+		return
+	}
+
+	thresh := float32(c.State.AudioFireRedThresh.Peek())
+	apiKey := c.State.ASRAPIKey.Peek()
+
+	c.State.VADTesting.Set(true)
+	c.State.VADTestOK.Set(false)
+	c.State.VADTestResult.Set("正在测试 VAD 连接...")
+
+	go func() {
+		start := time.Now()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		backend, pingErr := vad.Ping(ctx, vad.Options{
+			Endpoint:     vadEP,
+			APIKey:       apiKey,
+			Threshold:    thresh,
+			MinSpeechMs:  160,
+			MinSilenceMs: 300,
+		})
+		cancel()
+		elapsedMs := time.Since(start).Milliseconds()
+
+		c.postUI(func() {
+			c.State.VADTesting.Set(false)
+			if pingErr != nil {
+				c.State.VADTestOK.Set(false)
+				c.State.VADTestResult.Set("✗ 连接失败: " + pingErr.Error())
+				return
+			}
+			c.State.VADTestOK.Set(true)
+			c.State.VADTestResult.Set(fmt.Sprintf("✓ 连接成功 (%s, %d ms)", backend, elapsedMs))
 		})
 	}()
 }
@@ -1587,6 +1681,7 @@ func (c *Controller) SyncSettingsSignals() {
 	c.State.ASRModel.Set(cfg.ASR.Model)
 	c.State.ASRLanguage.Set(cfg.ASR.Language)
 	c.State.ASRTransport.Set(cfg.ASR.Transport)
+	c.State.ASRTranscriptMode.Set(cfg.ASR.TranscriptMode)
 
 	c.secretMu.Lock()
 	loaded := c.secretsLoaded
@@ -1601,6 +1696,8 @@ func (c *Controller) SyncSettingsSignals() {
 	c.State.ASRTestOK.Set(false)
 	c.State.TransTestResult.Set("")
 	c.State.TransTestOK.Set(false)
+	c.State.VADTestResult.Set("")
+	c.State.VADTestOK.Set(false)
 
 	c.State.TransProvider.Set(string(cfg.Translate.Provider))
 	c.State.TransEndpoint.Set(cfg.Translate.Endpoint)
@@ -1609,6 +1706,9 @@ func (c *Controller) SyncSettingsSignals() {
 	c.State.TransLivePreview.Set(cfg.Translate.LivePreview)
 	c.State.AudioHighPass.Set(cfg.Audio.HighPass)
 	c.State.AudioVADThresh.Set(float64(cfg.Audio.VADThreshDB))
+	c.State.AudioVADMode.Set(string(cfg.Audio.VADMode))
+	c.State.AudioFireRedThresh.Set(float64(cfg.Audio.FireRedThreshold))
+	c.State.AudioVADEndpoint.Set(cfg.Audio.VADEndpoint)
 	c.State.AudioMaxUtterSec.Set(float64(cfg.ASR.MaxUtterMs) / 1000.0)
 	if cfg.GlobalHotkeyDisabled {
 		c.State.GlobalHotkey.Set(ui.KeyShortcut{})
@@ -1627,6 +1727,7 @@ func (c *Controller) SaveSettingsFromSignals() {
 	cfg.ASR.Model = strings.TrimSpace(c.State.ASRModel.Peek())
 	cfg.ASR.Language = c.State.ASRLanguage.Peek()
 	cfg.ASR.Transport = c.State.ASRTransport.Peek()
+	cfg.ASR.TranscriptMode = c.State.ASRTranscriptMode.Peek()
 	cfg.Translate.Provider = domain.TranslateProvider(c.State.TransProvider.Peek())
 	cfg.Translate.Endpoint = strings.TrimSpace(c.State.TransEndpoint.Peek())
 	cfg.Translate.Model = strings.TrimSpace(c.State.TransModel.Peek())
@@ -1634,6 +1735,9 @@ func (c *Controller) SaveSettingsFromSignals() {
 	cfg.Translate.LivePreview = c.State.TransLivePreview.Peek()
 	cfg.Audio.HighPass = c.State.AudioHighPass.Peek()
 	cfg.Audio.VADThreshDB = float32(c.State.AudioVADThresh.Peek())
+	cfg.Audio.VADMode = domain.VADMode(c.State.AudioVADMode.Peek())
+	cfg.Audio.FireRedThreshold = float32(c.State.AudioFireRedThresh.Peek())
+	cfg.Audio.VADEndpoint = strings.TrimSpace(c.State.AudioVADEndpoint.Peek())
 	cfg.ASR.MaxUtterMs = int(math.Round(c.State.AudioMaxUtterSec.Peek())) * 1000
 	ks := c.State.GlobalHotkey.Peek()
 	if ks.IsZero() {

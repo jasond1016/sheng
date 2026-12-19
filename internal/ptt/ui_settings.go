@@ -63,10 +63,12 @@ var (
 	asrProviderChoices  = []string{
 		string(domain.ASRProviderSenseVoice),
 		string(domain.ASRProviderQwen3ASR),
+		string(domain.ASRProviderCohereASR),
 		string(domain.ASRProviderOpenAIHTTP),
 	}
-	asrLanguageChoices = []string{"auto", "zh", "en", "ja", "ko"}
-	transProviderChoices = []string{
+	asrLanguageChoices       = []string{"auto", "zh", "en", "ja", "ko"}
+	asrTranscriptModeChoices = []string{"clean", "verbatim"}
+	transProviderChoices     = []string{
 		string(domain.TranslateProviderDisabled),
 		string(domain.TranslateProviderIndexTranslate),
 		string(domain.TranslateProviderOpenAI),
@@ -238,6 +240,18 @@ func SettingsView(vm *SettingsVM) {
 					ui.Column().Style(s.Grow(1), s.Gap(4)).Children(func() {
 						ui.Text("API Key（本地服务可留空）").Style(fieldLabelStyle)
 						ui.TextInput(vm.ASRAPIKey).Password(true).Label("ASR API Key").Style(s.Width(s.Fill))
+					})
+				})
+
+				ui.Show(func() bool { return vm.ASRProvider.Get() == string(domain.ASRProviderCohereASR) }, func() {
+					ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+						ui.Text("转录模式").Style(fieldLabelStyle)
+						ui.SelectNamed(vm.ASRTranscriptMode, asrTranscriptModeChoices, func(v string) string {
+							if v == "verbatim" {
+								return "逐字模式 (verbatim · 保留原始口语停顿)"
+							}
+							return "顺滑模式 (clean · 自动去除口癖与重复，推荐)"
+						}).Label("转录模式").Style(s.Width(s.Fill))
 					})
 				})
 			})

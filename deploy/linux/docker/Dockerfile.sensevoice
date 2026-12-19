@@ -21,6 +21,7 @@ RUN if [ -n "${PIP_INDEX_URL}" ]; then \
     && rm -f /tmp/requirements-asr.txt
 
 WORKDIR /app
+COPY firered_vad.py /app/firered_vad.py
 COPY sensevoice_server.py /app/sensevoice_server.py
 
 EXPOSE 50000

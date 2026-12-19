@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"sheng/internal/domain"
 )
 
 func TestHUDViewReactiveAndClean(t *testing.T) {
@@ -121,11 +123,26 @@ func TestSettingsViewReactiveAndClean(t *testing.T) {
 	vm.RestoreClipboard.Set(true)
 	tt.Frame()
 
+	// Switch ASR provider to Cohere Transcribe 2 -> preset + TranscriptMode selector should appear cleanly.
+	if tt.HasText("转录模式") {
+		t.Fatalf("did not expect 转录模式 visible before selecting Cohere Transcribe 2")
+	}
+	vm.ASRProvider.Set(string(domain.ASRProviderCohereASR))
+	tt.Frame()
+	if !tt.HasText("转录模式") {
+		t.Fatalf("expected 转录模式 visible after selecting Cohere Transcribe 2, texts=%q", tt.Texts())
+	}
+	if vm.ASRModel.Peek() != "CohereLabs/cohere-transcribe-2.0" || vm.ASRTranscriptMode.Peek() != "clean" {
+		t.Fatalf("expected Cohere preset model/mode applied, got model=%q mode=%q", vm.ASRModel.Peek(), vm.ASRTranscriptMode.Peek())
+	}
+	vm.ASRTranscriptMode.Set("verbatim")
+	tt.Frame()
+
 	if err := tt.Click("保存并生效"); err != nil {
 		t.Fatalf("click 保存并生效: %v", err)
 	}
 	tt.Frame()
-	if !saved || savedCfg.DictateKey != KeyRAlt {
+	if !saved || savedCfg.DictateKey != KeyRAlt || savedCfg.ASR.Provider != domain.ASRProviderCohereASR || savedCfg.ASR.TranscriptMode != "verbatim" {
 		t.Fatalf("expected OnSave invoked with normalized config, saved=%v cfg=%+v", saved, savedCfg)
 	}
 

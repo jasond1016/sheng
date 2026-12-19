@@ -1,0 +1,17 @@
+[Unit]
+Description=Live Transcribe Cohere Transcribe 2 ASR Service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__SERVICE_USER__
+WorkingDirectory=__INSTALL_DIR__
+EnvironmentFile=/etc/live-transcribe.env
+ExecStart=__INSTALL_DIR__/venvs/cohere-asr/bin/python __INSTALL_DIR__/cohere_asr_server.py --host ${LISTEN_HOST} --port ${COHERE_PORT} --model ${COHERE_MODEL} --device cuda:0 --dtype ${COHERE_DTYPE} --transcript-mode ${COHERE_TRANSCRIPT_MODE} --vad ${VAD_MODE} --vad-model ${VAD_MODEL} --vad-threshold ${VAD_THRESHOLD}
+Restart=on-failure
+RestartSec=5
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

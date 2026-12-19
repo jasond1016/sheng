@@ -14,21 +14,21 @@ TARGET="both"
 
 usage() {
     cat <<'EOF'
-Install SenseVoice Small and/or Qwen3-ASR (vLLM) virtual environments via uv.
+Install SenseVoice Small, Qwen3-ASR (vLLM), and/or Cohere Transcribe 2 virtual environments via uv.
 
 Usage:
-  sudo ./install_asr.sh [sensevoice|qwen3|both]
+  sudo ./install_asr.sh [sensevoice|qwen3|cohere|both|all]
 
 Environment overrides:
   INSTALL_DIR      Target installation directory (default: /opt/live-transcribe)
-  TORCH_INDEX_URL  PyTorch CUDA wheel index for SenseVoice (default: https://download.pytorch.org/whl/cu124)
+  TORCH_INDEX_URL  PyTorch CUDA wheel index for SenseVoice/Cohere (default: https://download.pytorch.org/whl/cu124)
   UV_INDEX_URL     Optional PyPI mirror URL (e.g., https://pypi.tuna.tsinghua.edu.cn/simple)
 EOF
 }
 
 if [[ $# -gt 0 ]]; then
     case "$1" in
-        sensevoice|qwen3|both) TARGET="$1" ;;
+        sensevoice|qwen3|cohere|both|all) TARGET="$1" ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Unknown target: $1" >&2; usage >&2; exit 1 ;;
     esac
@@ -77,7 +77,16 @@ export UV_PYTHON_INSTALL_DIR="${INSTALL_DIR}/python"
 echo "[info] Installing uv-managed CPython 3.12 into ${UV_PYTHON_INSTALL_DIR}..."
 "${UV_BIN}" python install 3.12
 
-for asset in sensevoice_server.py qwen3_asr_server.py requirements-asr.txt; do
+for asset in \
+    sensevoice_server.py \
+    qwen3_asr_server.py \
+    cohere_asr_server.py \
+    firered_vad.py \
+    firered_vad_server.py \
+    requirements-asr.txt \
+    requirements-cohere.txt \
+    requirements-vad.txt
+do
     if [[ -f "${DEPLOY_DIR}/${asset}" ]]; then
         cp -f "${DEPLOY_DIR}/${asset}" "${INSTALL_DIR}/${asset}"
     else
@@ -105,9 +114,19 @@ install_qwen3() {
     local venv="${INSTALL_DIR}/venvs/qwen3-asr"
     echo "[info] Creating Qwen3-ASR (vLLM) venv at ${venv}..."
     "${UV_BIN}" venv --clear --managed-python --python 3.12 "${venv}"
-    "${UV_BIN}" pip install --python "${venv}/bin/python" "${uv_pip_extra[@]}" "qwen-asr[vllm]==0.0.6"
+    "${UV_BIN}" pip install --python "${venv}/bin/python" "${uv_pip_extra[@]}" "qwen-asr[vllm]==0.0.6" "onnxruntime>=1.19.0" "kaldi-native-fbank>=1.20.0" "huggingface-hub>=0.28.0"
     echo "[ok] Verifying Qwen3-ASR vLLM environment & Python.h:"
-    "${venv}/bin/python" -c "import os, sysconfig, torch, vllm, qwen_asr; inc = os.path.join(sysconfig.get_path('include'), 'Python.h'); assert os.path.exists(inc), f'missing {inc}'; print('qwen3-asr ok | torch:', torch.__version__, '| vllm:', vllm.__version__, '| Python.h:', inc)"
+    "${venv}/bin/python" -c "import os, sysconfig, torch, vllm, qwen_asr, onnxruntime, kaldi_native_fbank; inc = os.path.join(sysconfig.get_path('include'), 'Python.h'); assert os.path.exists(inc), f'missing {inc}'; print('qwen3-asr ok | torch:', torch.__version__, '| vllm:', vllm.__version__, '| Python.h:', inc)"
+}
+
+install_cohere() {
+    local venv="${INSTALL_DIR}/venvs/cohere-asr"
+    echo "[info] Creating Cohere Transcribe 2 venv at ${venv}..."
+    "${UV_BIN}" venv --clear --managed-python --python 3.12 "${venv}"
+    "${UV_BIN}" pip install --python "${venv}/bin/python" --index-url "${TORCH_INDEX_URL}" torch
+    "${UV_BIN}" pip install --python "${venv}/bin/python" "${uv_pip_extra[@]}" -r "${INSTALL_DIR}/requirements-cohere.txt"
+    echo "[ok] Verifying Cohere Transcribe 2 environment:"
+    "${venv}/bin/python" -c "import torch, transformers, soundfile, onnxruntime, kaldi_native_fbank; print('cohere-asr ok | torch:', torch.__version__, '| transformers:', transformers.__version__, '| cuda:', torch.cuda.is_available())"
 }
 
 case "${TARGET}" in
@@ -117,9 +136,17 @@ case "${TARGET}" in
     qwen3)
         install_qwen3
         ;;
+    cohere)
+        install_cohere
+        ;;
     both)
         install_sensevoice
         install_qwen3
+        ;;
+    all)
+        install_sensevoice
+        install_qwen3
+        install_cohere
         ;;
 esac
 

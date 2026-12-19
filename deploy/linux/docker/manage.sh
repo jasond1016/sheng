@@ -67,19 +67,26 @@ cmd_up() {
 
     case "${target}" in
         sensevoice)
-            # Stop the competing ASR container first to avoid dual-model VRAM contention.
+            # Stop competing ASR containers first to avoid dual-model VRAM contention.
             compose --profile qwen3 rm -sf qwen3-asr >/dev/null 2>&1 || true
+            compose --profile cohere rm -sf cohere-asr >/dev/null 2>&1 || true
             compose --profile sensevoice up -d --build
             ;;
         qwen3|qwen3-asr)
             compose --profile sensevoice rm -sf sensevoice >/dev/null 2>&1 || true
+            compose --profile cohere rm -sf cohere-asr >/dev/null 2>&1 || true
             compose --profile qwen3 up -d --build
+            ;;
+        cohere|cohere-asr)
+            compose --profile sensevoice rm -sf sensevoice >/dev/null 2>&1 || true
+            compose --profile qwen3 rm -sf qwen3-asr >/dev/null 2>&1 || true
+            compose --profile cohere up -d --build
             ;;
         translate)
             compose up -d translate
             ;;
         *)
-            echo "Usage: $0 up [sensevoice|qwen3|translate]" >&2
+            echo "Usage: $0 up [sensevoice|qwen3|cohere|translate]" >&2
             exit 1
             ;;
     esac
@@ -87,11 +94,11 @@ cmd_up() {
 }
 
 cmd_down() {
-    compose --profile sensevoice --profile qwen3 down
+    compose --profile sensevoice --profile qwen3 --profile cohere down
 }
 
 cmd_status() {
-    compose --profile sensevoice --profile qwen3 ps
+    compose --profile sensevoice --profile qwen3 --profile cohere ps
     if command -v nvidia-smi >/dev/null 2>&1; then
         echo ""
         nvidia-smi --query-gpu=name,memory.used,memory.total,utilization.gpu --format=csv,noheader || true
@@ -99,7 +106,7 @@ cmd_status() {
 }
 
 cmd_logs() {
-    compose --profile sensevoice --profile qwen3 logs -f --tail=100 "$@"
+    compose --profile sensevoice --profile qwen3 --profile cohere logs -f --tail=100 "$@"
 }
 
 probe_url() {
@@ -123,6 +130,7 @@ cmd_health() {
     probe_url "translate" "http://127.0.0.1:${TRANSLATE_PORT:-8080}/health"
     probe_url "sensevoice" "http://127.0.0.1:${SENSEVOICE_PORT:-50000}/health"
     probe_url "qwen3-asr" "http://127.0.0.1:${QWEN3_PORT:-8000}/health"
+    probe_url "cohere-asr" "http://127.0.0.1:${COHERE_PORT:-8001}/health"
 }
 
 cmd_help() {
@@ -131,11 +139,11 @@ Live Transcribe Docker Compose Manager (Debian 12 + NVIDIA CUDA)
 
 Usage:
   ./manage.sh init                        Create .env and host model/cache directories
-  ./manage.sh up [sensevoice|qwen3|translate]
+  ./manage.sh up [sensevoice|qwen3|cohere|translate]
                                           Start translate + selected ASR profile (default: sensevoice)
   ./manage.sh down                        Stop all services
   ./manage.sh status                      Show container status and GPU VRAM usage
-  ./manage.sh logs [service...]           Follow logs (e.g., logs translate sensevoice)
+  ./manage.sh logs [service...]           Follow logs (e.g., logs translate cohere-asr)
   ./manage.sh health                      Probe /health endpoints on localhost
   ./manage.sh help                        Show this help
 EOF

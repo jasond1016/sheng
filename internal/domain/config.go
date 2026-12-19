@@ -9,6 +9,7 @@ const (
 	ASRProviderMock       ASRProvider = "mock"
 	ASRProviderSenseVoice ASRProvider = "sensevoice"
 	ASRProviderQwen3ASR   ASRProvider = "qwen3-asr"
+	ASRProviderCohereASR  ASRProvider = "cohere-asr"
 	ASRProviderCustomWS   ASRProvider = "custom-ws"
 	ASRProviderOpenAIHTTP ASRProvider = "openai-http"
 )
@@ -20,6 +21,8 @@ func (p ASRProvider) Label() string {
 		return "SenseVoice Small"
 	case ASRProviderQwen3ASR:
 		return "Qwen3-ASR"
+	case ASRProviderCohereASR:
+		return "Cohere Transcribe 2"
 	case ASRProviderCustomWS:
 		return "自定义 WebSocket"
 	case ASRProviderOpenAIHTTP:
@@ -36,6 +39,8 @@ func DefaultASRPreset(p ASRProvider) (endpoint, model, transport string) {
 		return "http://127.0.0.1:50000/api/v1/asr", "iic/SenseVoiceSmall", "auto"
 	case ASRProviderQwen3ASR:
 		return "http://127.0.0.1:8000/v1/audio/transcriptions", "Qwen/Qwen3-ASR-1.7B", "auto"
+	case ASRProviderCohereASR:
+		return "http://127.0.0.1:8001/v1/audio/transcriptions", "CohereLabs/cohere-transcribe-2.0", "auto"
 	case ASRProviderCustomWS:
 		return "ws://127.0.0.1:8765/ws/asr", "default", "ws"
 	case ASRProviderOpenAIHTTP:
@@ -55,6 +60,7 @@ func IsKnownDefaultASREndpoint(ep string) bool {
 		ASRProviderMock,
 		ASRProviderSenseVoice,
 		ASRProviderQwen3ASR,
+		ASRProviderCohereASR,
 		ASRProviderCustomWS,
 		ASRProviderOpenAIHTTP,
 	} {
@@ -122,15 +128,48 @@ func IsKnownDefaultTranslateEndpoint(ep string) bool {
 	return false
 }
 
+// VADMode identifies how live audio capture detects speech segments.
+type VADMode string
+
+const (
+	VADModeEnergy  VADMode = "energy"
+	VADModeFireRed VADMode = "firered"
+)
+
+// Label returns a human-readable display name for VADMode.
+func (m VADMode) Label() string {
+	if m == VADModeFireRed {
+		return "FireRedVAD 神经人声检测"
+	}
+	return "内置能量阈值 (dBFS)"
+}
+
+// NormalizeTranscriptMode normalizes an ASR transcript mode ("clean", "verbatim", or "").
+func NormalizeTranscriptMode(provider ASRProvider, raw string) string {
+	mode := strings.ToLower(strings.TrimSpace(raw))
+	switch mode {
+	case "clean", "verbatim":
+		return mode
+	case "":
+		if provider == ASRProviderCohereASR {
+			return "clean"
+		}
+		return ""
+	default:
+		return "clean"
+	}
+}
+
 // ASRConfig stores speech recognition service settings.
 type ASRConfig struct {
-	Provider   ASRProvider `json:"provider"`
-	Endpoint   string      `json:"endpoint"`
-	Model      string      `json:"model"`
-	Language   string      `json:"language"`
-	Transport  string      `json:"transport"`
-	ChunkMs    int         `json:"chunkMs"`
-	MaxUtterMs int         `json:"maxUtterMs"`
+	Provider       ASRProvider `json:"provider"`
+	Endpoint       string      `json:"endpoint"`
+	Model          string      `json:"model"`
+	Language       string      `json:"language"`
+	Transport      string      `json:"transport"`
+	TranscriptMode string      `json:"transcriptMode,omitempty"`
+	ChunkMs        int         `json:"chunkMs"`
+	MaxUtterMs     int         `json:"maxUtterMs"`
 }
 
 // TranslateConfig stores translation service settings.
@@ -145,12 +184,15 @@ type TranslateConfig struct {
 
 // AudioConfig stores audio source, device, and VAD preferences.
 type AudioConfig struct {
-	MicEnabled    bool    `json:"micEnabled"`
-	SystemEnabled bool    `json:"systemEnabled"`
-	MicDeviceID   string  `json:"micDeviceId"`
-	SysDeviceID   string  `json:"sysDeviceId"`
-	HighPass      bool    `json:"highPass"`
-	VADThreshDB   float32 `json:"vadThreshDb"`
+	MicEnabled       bool    `json:"micEnabled"`
+	SystemEnabled    bool    `json:"systemEnabled"`
+	MicDeviceID      string  `json:"micDeviceId"`
+	SysDeviceID      string  `json:"sysDeviceId"`
+	HighPass         bool    `json:"highPass"`
+	VADThreshDB      float32 `json:"vadThreshDb"`
+	VADMode          VADMode `json:"vadMode,omitempty"`
+	FireRedThreshold float32 `json:"fireRedThreshold,omitempty"`
+	VADEndpoint      string  `json:"vadEndpoint,omitempty"`
 }
 
 // AppConfig holds all persisted user settings.
@@ -185,10 +227,12 @@ func DefaultConfig() AppConfig {
 			DebounceMs:  600,
 		},
 		Audio: AudioConfig{
-			MicEnabled:    true,
-			SystemEnabled: true,
-			HighPass:      true,
-			VADThreshDB:   -42,
+			MicEnabled:       true,
+			SystemEnabled:    true,
+			HighPass:         true,
+			VADThreshDB:      -42,
+			VADMode:          VADModeEnergy,
+			FireRedThreshold: 0.40,
 		},
 		DisplayMode:  DisplayBilingual,
 		GlobalHotkey: "Ctrl+Shift+Space",
@@ -200,7 +244,7 @@ func (c AppConfig) Normalize() AppConfig {
 	def := DefaultConfig()
 
 	switch c.ASR.Provider {
-	case ASRProviderMock, ASRProviderSenseVoice, ASRProviderQwen3ASR, ASRProviderCustomWS, ASRProviderOpenAIHTTP:
+	case ASRProviderMock, ASRProviderSenseVoice, ASRProviderQwen3ASR, ASRProviderCohereASR, ASRProviderCustomWS, ASRProviderOpenAIHTTP:
 	default:
 		c.ASR.Provider = def.ASR.Provider
 	}
@@ -218,6 +262,7 @@ func (c AppConfig) Normalize() AppConfig {
 	default:
 		c.ASR.Transport = def.ASR.Transport
 	}
+	c.ASR.TranscriptMode = NormalizeTranscriptMode(c.ASR.Provider, c.ASR.TranscriptMode)
 	if c.ASR.ChunkMs <= 0 {
 		c.ASR.ChunkMs = def.ASR.ChunkMs
 	}
@@ -253,6 +298,15 @@ func (c AppConfig) Normalize() AppConfig {
 	if c.Audio.VADThreshDB == 0 || c.Audio.VADThreshDB < -80 || c.Audio.VADThreshDB > -5 {
 		c.Audio.VADThreshDB = def.Audio.VADThreshDB
 	}
+	switch c.Audio.VADMode {
+	case VADModeEnergy, VADModeFireRed:
+	default:
+		c.Audio.VADMode = def.Audio.VADMode
+	}
+	if c.Audio.FireRedThreshold <= 0 || c.Audio.FireRedThreshold < 0.05 || c.Audio.FireRedThreshold > 0.95 {
+		c.Audio.FireRedThreshold = def.Audio.FireRedThreshold
+	}
+	c.Audio.VADEndpoint = strings.TrimSpace(c.Audio.VADEndpoint)
 
 	switch c.DisplayMode {
 	case DisplayBilingual, DisplayOriginal, DisplayTranslation:

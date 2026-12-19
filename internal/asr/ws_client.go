@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"sheng/internal/domain"
+	"sheng/internal/wsconn"
 )
 
 // WSClient streams 16 kHz mono PCM16 frames over RFC 6455 WebSocket to an ASR server.
@@ -44,7 +45,7 @@ func (c *WSClient) headers() http.Header {
 
 // Ping verifies the WebSocket endpoint completes an RFC 6455 upgrade handshake.
 func (c *WSClient) Ping(ctx context.Context) error {
-	conn, err := dialWS(ctx, c.cfg.Endpoint, c.headers())
+	conn, err := wsconn.Dial(ctx, c.cfg.Endpoint, c.headers())
 	if err != nil {
 		return err
 	}
@@ -55,7 +56,7 @@ func (c *WSClient) Ping(ctx context.Context) error {
 
 // OpenStream connects to the WebSocket server, sends session configuration, and begins streaming.
 func (c *WSClient) OpenStream(ctx context.Context, opts StreamOptions) (Stream, error) {
-	conn, err := dialWS(ctx, c.cfg.Endpoint, c.headers())
+	conn, err := wsconn.Dial(ctx, c.cfg.Endpoint, c.headers())
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +98,7 @@ type wsStream struct {
 	chunkBytes int
 
 	connMu sync.Mutex
-	conn   *wsConn
+	conn   *wsconn.Conn
 
 	pcmMu        sync.Mutex
 	pcmBuf       []byte
@@ -122,13 +123,13 @@ func (s *wsStream) Events() <-chan Event {
 	return s.events
 }
 
-func (s *wsStream) currentConn() *wsConn {
+func (s *wsStream) currentConn() *wsconn.Conn {
 	s.connMu.Lock()
 	defer s.connMu.Unlock()
 	return s.conn
 }
 
-func (s *wsStream) setConn(conn *wsConn) {
+func (s *wsStream) setConn(conn *wsconn.Conn) {
 	s.connMu.Lock()
 	old := s.conn
 	s.conn = conn
@@ -138,7 +139,7 @@ func (s *wsStream) setConn(conn *wsConn) {
 	}
 }
 
-func (s *wsStream) sendStartFrame(conn *wsConn) error {
+func (s *wsStream) sendStartFrame(conn *wsconn.Conn) error {
 	model := s.opts.Model
 	if model == "" {
 		model = s.client.cfg.Model
@@ -244,7 +245,7 @@ func (s *wsStream) readLoop() {
 			continue
 		}
 
-		if op != wsOpText {
+		if op != wsconn.OpText {
 			continue
 		}
 		s.handleMessage(payload)
@@ -265,7 +266,7 @@ func (s *wsStream) reconnect() bool {
 			return false
 		}
 
-		conn, err := dialWS(s.ctx, s.client.cfg.Endpoint, s.client.headers())
+		conn, err := wsconn.Dial(s.ctx, s.client.cfg.Endpoint, s.client.headers())
 		if err != nil {
 			continue
 		}
