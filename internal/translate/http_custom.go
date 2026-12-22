@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/netproxy"
 
 	"sheng/internal/domain"
+	"sheng/internal/neterr"
 )
 
 // HTTPCustom translates text via a generic JSON HTTP endpoint
@@ -100,7 +101,7 @@ func (h *HTTPCustom) Translate(ctx context.Context, req Request) (string, error)
 
 	resp, err := h.http.Do(httpReq)
 	if err != nil {
-		return "", fmt.Errorf("无法连接翻译 HTTP 服务: %w", err)
+		return "", neterr.WrapDialError("无法连接翻译 HTTP 服务", u.String(), err)
 	}
 	defer resp.Body.Close()
 

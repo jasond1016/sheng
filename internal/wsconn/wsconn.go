@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"sheng/internal/neterr"
 )
 
 const (
@@ -85,7 +87,7 @@ func Dial(ctx context.Context, rawURL string, headers http.Header) (*Conn, error
 		conn, err = dialer.DialContext(ctx, "tcp", hostPort)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("无法连接 WebSocket 服务: %w", err)
+		return nil, neterr.WrapDialError("无法连接 WebSocket 服务", rawURL, err)
 	}
 
 	deadline := time.Now().Add(10 * time.Second)

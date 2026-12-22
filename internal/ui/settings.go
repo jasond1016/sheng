@@ -176,7 +176,7 @@ func asrSettingsTab(ctrl *app.Controller) {
 			ui.Text(st.ASRTestResult).Style(
 				s.FontSize(12),
 				s.Grow(1),
-				s.MaxLines(2),
+				s.MaxLines(4),
 				s.Dynamic(func() s.Attr {
 					if st.ASRTesting.Get() {
 						return s.TextColor(s.Palette.TextMuted)
@@ -260,7 +260,7 @@ func translateSettingsTab(ctrl *app.Controller) {
 			ui.Text(st.TransTestResult).Style(
 				s.FontSize(12),
 				s.Grow(1),
-				s.MaxLines(2),
+				s.MaxLines(4),
 				s.Dynamic(func() s.Attr {
 					if st.TransTesting.Get() {
 						return s.TextColor(s.Palette.TextMuted)
@@ -328,7 +328,7 @@ func audioSettingsTab(ctrl *app.Controller) {
 					ui.Text(st.VADTestResult).Style(
 						s.FontSize(12),
 						s.Grow(1),
-						s.MaxLines(2),
+						s.MaxLines(4),
 						s.Dynamic(func() s.Attr {
 							if st.VADTesting.Get() {
 								return s.TextColor(s.Palette.TextMuted)

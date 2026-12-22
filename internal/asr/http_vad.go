@@ -17,6 +17,7 @@ import (
 	"github.com/egoist/mygo/netproxy"
 
 	"sheng/internal/domain"
+	"sheng/internal/neterr"
 )
 
 const (
@@ -582,7 +583,7 @@ func (c *HTTPVADClient) transcribeWAV(ctx context.Context, wavBytes []byte, opts
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return ParsedPayload{}, fmt.Errorf("无法连接 ASR HTTP 服务: %w", err)
+		return ParsedPayload{}, neterr.WrapDialError("无法连接 ASR HTTP 服务", u.String(), err)
 	}
 	defer resp.Body.Close()
 

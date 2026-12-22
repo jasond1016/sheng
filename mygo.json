@@ -6,7 +6,8 @@
   "macos": {
     "infoPlist": {
       "NSMicrophoneUsageDescription": "拾声需要访问麦克风以实时转录您的语音。",
-      "NSAudioCaptureUsageDescription": "拾声需要捕获系统音频以实时转录对方声音。"
+      "NSAudioCaptureUsageDescription": "拾声需要捕获系统音频以实时转录对方声音。",
+      "NSLocalNetworkUsageDescription": "拾声需要访问本地网络以连接局域网内的语音识别、VAD 与翻译服务。"
     }
   },
   "ios": { "minimumSystemVersion": "17.0" },

@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/netproxy"
 
 	"sheng/internal/domain"
+	"sheng/internal/neterr"
 )
 
 // OpenAICompat translates text via an OpenAI-compatible Chat Completions endpoint
@@ -179,7 +180,7 @@ func (o *OpenAICompat) Translate(ctx context.Context, req Request) (string, erro
 
 	resp, err := o.http.Do(httpReq)
 	if err != nil {
-		return "", fmt.Errorf("无法连接翻译服务: %w", err)
+		return "", neterr.WrapDialError("无法连接翻译服务", u.String(), err)
 	}
 	defer resp.Body.Close()
 
